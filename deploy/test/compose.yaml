@@ -1,0 +1,58 @@
+# Runs every example configuration against one test application. run.sh uses it.
+# KEYS is a directory with keys.json, the test agent's key set.
+name: hallmonitor-test
+
+x-hallmonitor: &hallmonitor
+  image: hallmonitor:test
+  volumes: ["${KEYS:?}:/keys:ro"]
+  environment: &env
+    HALLMONITOR_HOSTNAMES: site.example
+    HALLMONITOR_STATIC_KEYS: https://agent.example/keys=/keys/keys.json
+    HALLMONITOR_LOG_LEVEL: debug
+
+services:
+  app: # replies with the request it received
+    image: traefik/whoami:v1.11
+    environment: { WHOAMI_PORT_NUMBER: 8080 }
+
+  hallmonitor-proxy:
+    <<: *hallmonitor
+    environment: { <<: *env, HALLMONITOR_UPSTREAM: "http://app:8080" }
+    ports: ["127.0.0.1::8080", "127.0.0.1::9090"]
+  hallmonitor-nginx:
+    <<: *hallmonitor
+    environment: { <<: *env, HALLMONITOR_MODE: nginx }
+    networks: { nginx: { aliases: [hallmonitor] } }
+  hallmonitor-envoy:
+    <<: *hallmonitor
+    environment: { <<: *env, HALLMONITOR_MODE: envoy }
+    networks: { envoy: { aliases: [hallmonitor] } }
+
+  nginx:
+    image: nginx:1.31-alpine
+    volumes: ["../nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    ports: ["127.0.0.1::80"]
+    networks: [default, nginx]
+    depends_on: [app, hallmonitor-nginx]
+  envoy:
+    image: envoyproxy/envoy:v1.40.2
+    user: root # to listen on port 80
+    volumes: ["../envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro"]
+    ports: ["127.0.0.1::80"]
+    networks: [default, envoy]
+    depends_on: [app, hallmonitor-envoy]
+  caddy:
+    image: caddy:2-alpine
+    volumes: ["../caddy/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    ports: ["127.0.0.1::80"]
+    depends_on: [hallmonitor-proxy]
+  traefik:
+    image: traefik:v3
+    command: ["--entryPoints.web.address=:80", "--providers.file.filename=/etc/traefik/dynamic.yaml"]
+    volumes: ["../traefik/dynamic.yaml:/etc/traefik/dynamic.yaml:ro"]
+    ports: ["127.0.0.1::80"]
+    depends_on: [hallmonitor-proxy]
+
+networks:
+  nginx:
+  envoy:

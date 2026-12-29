@@ -1,0 +1,318 @@
+{
+  "version": 1,
+  "agents": [
+    {
+      "url": "https://agent.bot.goog/.well-known/http-message-signatures-directory",
+      "name": "Google-Agent",
+      "operator": "Google",
+      "source": "operator-doc",
+      "evidence": "https://developers.google.com/crawling/docs/crawlers-fetchers/web-bot-auth",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "I10hzgxlf59i39kdp5Lib4Tfbg-FO4ZMwmAEDwG88bY",
+        "ImfgehCo9CQ0CTvJyuAY3dt6p5xMvJVutWoGpHtmVME",
+        "_fmS_hfpckRfp1x7fDExtVKVaYtcu1WJX1Io5LIow24",
+        "c8D-_KOv7e9F83sFV2aCQUY5EuDbEVp5_sN86S8bKTc",
+        "cBovpyiY9PIQIFEfaw7w_0Wwwwx4UF2LY6w0lQURHBU"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "I10hzgxlf59i39kdp5Lib4Tfbg-FO4ZMwmAEDwG88bY"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "ImfgehCo9CQ0CTvJyuAY3dt6p5xMvJVutWoGpHtmVME"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "_fmS_hfpckRfp1x7fDExtVKVaYtcu1WJX1Io5LIow24"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "c8D-_KOv7e9F83sFV2aCQUY5EuDbEVp5_sN86S8bKTc"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "cBovpyiY9PIQIFEfaw7w_0Wwwwx4UF2LY6w0lQURHBU"
+        }
+      ]
+    },
+    {
+      "url": "https://ahrefs.com/.well-known/http-message-signatures-directory",
+      "name": "Ahrefs",
+      "operator": "Ahrefs",
+      "source": "probe",
+      "evidence": "https://ahrefs.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "0227KWFT1389RBnlR8TLhbMaA_Of2MbNPhmlNICS7eI",
+        "e3vpiy0B6M1Wdxnizw3dqRSgpqS6SXM2qiQ6HtUwZ5g"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "0227KWFT1389RBnlR8TLhbMaA_Of2MbNPhmlNICS7eI"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "e3vpiy0B6M1Wdxnizw3dqRSgpqS6SXM2qiQ6HtUwZ5g"
+        }
+      ]
+    },
+    {
+      "url": "https://api.firecrawl.dev/.well-known/http-message-signatures-directory",
+      "name": "Firecrawl",
+      "operator": "Firecrawl",
+      "source": "probe",
+      "evidence": "https://api.firecrawl.dev/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "15gBmBSyaD07trwvpWgUqd_nVCIX-AS759ohxElhy3A"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "15gBmBSyaD07trwvpWgUqd_nVCIX-AS759ohxElhy3A"
+        }
+      ]
+    },
+    {
+      "url": "https://chatgpt.com/.well-known/http-message-signatures-directory",
+      "name": "ChatGPT Agent",
+      "operator": "OpenAI",
+      "source": "operator-doc",
+      "evidence": "https://developers.openai.com/commerce/agent-access",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "4ekX0Sa3ngUdoe11yBGdHC5ERTRSANHlfu8tRajd-Ds",
+        "ArwjqcCqtA5oxEWkzXGC-To_0A9whHmajCHtfe8I9aY",
+        "J5EZwwTyh_rX-pCVCtyraOT-v6XlMGBPhNEuK0dM-4o",
+        "ZRpkVh0V3_30H7hfHzva1f5K-naZxeA02VkJQxGYLNI"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "4ekX0Sa3ngUdoe11yBGdHC5ERTRSANHlfu8tRajd-Ds"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "ArwjqcCqtA5oxEWkzXGC-To_0A9whHmajCHtfe8I9aY"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "J5EZwwTyh_rX-pCVCtyraOT-v6XlMGBPhNEuK0dM-4o"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "ZRpkVh0V3_30H7hfHzva1f5K-naZxeA02VkJQxGYLNI"
+        }
+      ]
+    },
+    {
+      "url": "https://r.jina.ai/.well-known/http-message-signatures-directory",
+      "name": "Jina AI",
+      "operator": "Jina AI",
+      "source": "probe",
+      "evidence": "https://r.jina.ai/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "9GKnqHeo5IGUIDEF9Xih_My3PdsakxxivPElmoA8vSs"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "9GKnqHeo5IGUIDEF9Xih_My3PdsakxxivPElmoA8vSs"
+        }
+      ]
+    },
+    {
+      "url": "https://search.bot.kernel.sh/.well-known/http-message-signatures-directory",
+      "name": "Kernel Search",
+      "operator": "Kernel",
+      "source": "operator-doc",
+      "evidence": "https://www.kernel.sh/docs/bots.md",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "BIHzNFi0HX0GN8Hp63CgaVIYBDAbYSW6uur7e72WhMg"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "BIHzNFi0HX0GN8Hp63CgaVIYBDAbYSW6uur7e72WhMg"
+        }
+      ]
+    },
+    {
+      "url": "https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev/.well-known/http-message-signatures-directory",
+      "name": "Cloudflare Browser Run",
+      "operator": "Cloudflare",
+      "source": "operator-doc",
+      "evidence": "https://developers.cloudflare.com/browser-rendering/reference/automatic-request-headers/",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "3JVD-GUlusv36Msck-1m0nvGAwt3xBNNVIVqYe15CYU",
+        "QHrZVI7uYXBXsRaTTUojpmFG0UNelgU8-n5tmuRh08U",
+        "WdHpbKqU_Xqe-C5zUhXY9yUAuggIzqebBWFV04NEcpc"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "3JVD-GUlusv36Msck-1m0nvGAwt3xBNNVIVqYe15CYU"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "QHrZVI7uYXBXsRaTTUojpmFG0UNelgU8-n5tmuRh08U"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "WdHpbKqU_Xqe-C5zUhXY9yUAuggIzqebBWFV04NEcpc"
+        }
+      ]
+    },
+    {
+      "url": "https://www.browserbase.com/.well-known/http-message-signatures-directory",
+      "name": "Browserbase",
+      "operator": "Browserbase",
+      "source": "probe",
+      "evidence": "https://www.browserbase.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "AA3zTr0ZMuFK5BpFpdHBUMtZAs919Tt1bk24NUme-D8",
+        "pGePd7pAN6twwWGPPVVaMzJudVWvlZpU1HQnTwEu7aE"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "AA3zTr0ZMuFK5BpFpdHBUMtZAs919Tt1bk24NUme-D8"
+        },
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "pGePd7pAN6twwWGPPVVaMzJudVWvlZpU1HQnTwEu7aE"
+        }
+      ]
+    },
+    {
+      "url": "https://www.hyperbrowser.ai/.well-known/http-message-signatures-directory",
+      "name": "Hyperbrowser",
+      "operator": "Hyperbrowser",
+      "source": "probe",
+      "evidence": "https://www.hyperbrowser.ai/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "YePX0F4cxl-0mgI3Z18LFJT8WB8KfTeKXF7oQnzqjBs"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "YePX0F4cxl-0mgI3Z18LFJT8WB8KfTeKXF7oQnzqjBs"
+        }
+      ]
+    },
+    {
+      "url": "https://www.kernel.sh/.well-known/http-message-signatures-directory",
+      "name": "Kernel Agent",
+      "operator": "Kernel",
+      "source": "operator-doc",
+      "evidence": "https://www.kernel.sh/docs/bots.md",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "5z6F4EJybUfoygglZXiAYaS6O1GU8hA1JrA-m7lGURM"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "5z6F4EJybUfoygglZXiAYaS6O1GU8hA1JrA-m7lGURM"
+        }
+      ]
+    },
+    {
+      "url": "https://www.klaviyo.com/.well-known/http-message-signatures-directory",
+      "name": "Klaviyo",
+      "operator": "Klaviyo",
+      "source": "probe",
+      "evidence": "https://www.klaviyo.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "UcGYqoVGUU1pQTMaGP83yHRtZB56Eu9owg91DWDRge0"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "UcGYqoVGUU1pQTMaGP83yHRtZB56Eu9owg91DWDRge0"
+        }
+      ]
+    },
+    {
+      "url": "https://www.tavily.com/.well-known/http-message-signatures-directory",
+      "name": "Tavily",
+      "operator": "Tavily",
+      "source": "probe",
+      "evidence": "https://www.tavily.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "geGU14eT7WtjOm-A7Ix6fSZ3t83YBtHKW9f2ybx2sxY"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "geGU14eT7WtjOm-A7Ix6fSZ3t83YBtHKW9f2ybx2sxY"
+        }
+      ]
+    },
+    {
+      "url": "https://you.com/.well-known/http-message-signatures-directory",
+      "name": "You.com",
+      "operator": "You.com",
+      "source": "probe",
+      "evidence": "https://you.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-29",
+      "last_fetch": "2026-12-29",
+      "keys": [
+        "5hbjTA0RjjhxRRquk32fSeRWfTgAdSHCZMK1afI1qvI"
+      ],
+      "history": [
+        {
+          "date": "2026-12-29",
+          "change": "added",
+          "thumbprint": "5hbjTA0RjjhxRRquk32fSeRWfTgAdSHCZMK1afI1qvI"
+        }
+      ]
+    }
+  ]
+}
