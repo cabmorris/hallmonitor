@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-func TestDictionary(t *testing.T) {
+func TestNormalize(t *testing.T) {
 	tests := []struct{ in, key, id string }{
-		{"https://a.test", "https://a.test/", ""},
 		{"https://a.test/", "https://a.test/", ""},
 		{"HTTPS://A.Test/Keys", "https://a.test/Keys", ""},
 		{"https://a.test:443/k", "https://a.test/k", ""},
@@ -23,12 +22,11 @@ func TestDictionary(t *testing.T) {
 		{"https://a.test/%2e%2E/x", "https://a.test/x", ""},
 		{"https://a.test//x", "https://a.test//x", ""},
 		{"https://a.test/k?v=%7e/../1", "https://a.test/k?v=~/../1", "https://a.test/k"},
-		{"https://a.test?v=1", "https://a.test/?v=1", "https://a.test/"},
 		{"https://a.test/k?", "https://a.test/k?", "https://a.test/k"},
 		{"https://[2001:DB8:0::1]:8443/k", "https://[2001:db8::1]:8443/k", ""},
 	}
 	for _, tt := range tests {
-		u, err := Dictionary(tt.in)
+		u, err := Parse(tt.in)
 		if err != nil {
 			t.Errorf("%s: %v", tt.in, err)
 			continue
@@ -42,7 +40,7 @@ func TestDictionary(t *testing.T) {
 	}
 }
 
-func TestLegacy(t *testing.T) {
+func TestBareOrigin(t *testing.T) {
 	tests := []struct{ in, fetch, id string }{
 		{"https://a.test", "https://a.test" + WellKnownPath, "https://a.test" + WellKnownPath},
 		{"https://A.test:443", "https://A.test:443" + WellKnownPath, "https://a.test" + WellKnownPath},
@@ -51,7 +49,7 @@ func TestLegacy(t *testing.T) {
 		{"https://a.test/k", "https://a.test/k", "https://a.test/k"},
 	}
 	for _, tt := range tests {
-		u, err := Legacy(tt.in)
+		u, err := Parse(tt.in)
 		if err != nil {
 			t.Errorf("%s: %v", tt.in, err)
 			continue
@@ -73,11 +71,8 @@ func TestInvalid(t *testing.T) {
 		"https://a.test/" + strings.Repeat("x", MaxLength),
 		"https://" + strings.Repeat("x", 255) + "/",
 	} {
-		if u, err := Dictionary(in); !errors.Is(err, ErrInvalid) {
+		if u, err := Parse(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q: got %+v, %v, want ErrInvalid", in, u, err)
-		}
-		if _, err := Legacy(in); !errors.Is(err, ErrInvalid) {
-			t.Errorf("legacy %q: got %v, want ErrInvalid", in, err)
 		}
 	}
 }
@@ -91,40 +86,38 @@ func FuzzCanon(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, raw string) {
-		for _, parse := range []func(string) (URL, error){Dictionary, Legacy} {
-			u, err := parse(raw)
-			if err != nil {
-				continue
-			}
-			again, err := Dictionary(u.Key)
-			if err != nil && len(u.Key) > MaxLength {
-				continue
-			}
-			if err != nil || again.Key != u.Key || again.ID != u.ID {
-				t.Fatalf("%q: not idempotent: %+v then %+v, %v", raw, u, again, err)
-			}
-			fetch, err := url.Parse(u.Fetch)
-			if err != nil {
-				t.Fatalf("%q: net/url rejects the fetch URL: %v", raw, err)
-			}
-			key, err := url.Parse(u.Key)
-			if err != nil {
-				t.Fatalf("%q: net/url rejects the key: %v", raw, err)
-			}
-			if strings.Contains(raw, "[") {
-				continue // net/url keeps the sender's IPv6 spelling
-			}
-			if !strings.EqualFold(fetch.Hostname(), key.Hostname()) || fetch.User != nil {
-				t.Fatalf("%q: host %q does not match %q", raw, fetch.Host, key.Host)
-			}
+		u, err := Parse(raw)
+		if err != nil {
+			return
+		}
+		again, err := Parse(u.Key)
+		if err != nil && len(u.Key) > MaxLength {
+			return
+		}
+		if err != nil || again.Key != u.Key || again.ID != u.ID {
+			t.Fatalf("%q: not idempotent: %+v then %+v, %v", raw, u, again, err)
+		}
+		fetch, err := url.Parse(u.Fetch)
+		if err != nil {
+			t.Fatalf("%q: net/url rejects the fetch URL: %v", raw, err)
+		}
+		key, err := url.Parse(u.Key)
+		if err != nil {
+			t.Fatalf("%q: net/url rejects the key: %v", raw, err)
+		}
+		if strings.Contains(raw, "[") {
+			return // net/url keeps the sender's IPv6 spelling
+		}
+		if !strings.EqualFold(fetch.Hostname(), key.Hostname()) || fetch.User != nil {
+			t.Fatalf("%q: host %q does not match %q", raw, fetch.Host, key.Host)
 		}
 	})
 }
 
-func BenchmarkDictionary(b *testing.B) {
+func BenchmarkParse(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := Dictionary("https://signature-agent.test/jwks.json"); err != nil {
+		if _, err := Parse("https://signature-agent.test/jwks.json"); err != nil {
 			b.Fatal(err)
 		}
 	}

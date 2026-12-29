@@ -47,15 +47,13 @@ func setup(t *testing.T, alg string) (keyFile string, v *verify.Verifier) {
 		t.Fatalf("directory %s does not contain key %s", jwks, id)
 	}
 	keys := verify.StaticKeys{}
-	for _, parse := range []func(string) (canon.URL, error){canon.Dictionary, canon.Legacy} {
-		for _, raw := range []string{agent, "https://agent.example"} {
-			u, err := parse(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := keys.Add(u, []byte(jwks)); err != nil {
-				t.Fatal(err)
-			}
+	for _, raw := range []string{agent, "https://agent.example"} {
+		u, err := canon.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := keys.Add(u, []byte(jwks)); err != nil {
+			t.Fatal(err)
 		}
 	}
 	return keyFile, verify.New(verify.Config{Keys: keys})

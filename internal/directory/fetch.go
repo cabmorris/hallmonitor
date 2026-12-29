@@ -36,6 +36,28 @@ type fetched struct {
 	signed bool // the response has directory signatures, valid or not
 }
 
+// Response is what Fetch read from an agent's directory.
+type Response struct {
+	Keys []jwk.Key
+	// Proven holds the thumbprints of the keys that signed the response (draft
+	// -01 appendix B.1).
+	Proven map[string]bool
+}
+
+// Fetch requests one directory through the SSRF guard, without a cache. The
+// registry crawler uses it.
+func Fetch(ctx context.Context, u canon.URL) (*Response, error) {
+	f := newFetcher(newGuard(), time.Now)
+	defer f.client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(ctx, backgroundTimeout)
+	defer cancel()
+	got, err := f.fetch(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return &Response{Keys: got.keys, Proven: got.proven}, nil
+}
+
 // fetchError is a failed fetch.
 type fetchError struct {
 	err        error

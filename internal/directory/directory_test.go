@@ -42,7 +42,7 @@ func newJWK(t testing.TB) testKey {
 
 func agentURL(t testing.TB, raw string) canon.URL {
 	t.Helper()
-	u, err := canon.Dictionary(raw)
+	u, err := canon.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

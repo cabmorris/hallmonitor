@@ -19,8 +19,73 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cabmorris/hallmonitor/internal/bridge"
+	"github.com/cabmorris/hallmonitor/internal/canon"
 	"github.com/cabmorris/hallmonitor/internal/jwk"
 )
+
+// TestMain empties the registry, because New fetches the keys of its agents.
+func TestMain(m *testing.M) {
+	bridge.Registry = []byte(`{"version":1,"agents":[]}`)
+	os.Exit(m.Run())
+}
+
+// setRegistry lists one agent at a private address, which cannot be fetched.
+func setRegistry(t *testing.T) (id string) {
+	id = "https://127.0.0.1" + canon.WellKnownPath
+	old := bridge.Registry
+	bridge.Registry = fmt.Appendf(nil, `{"version":1,"agents":[{"url":%q,"name":"Bot","operator":"Example","source":"probe",
+		"evidence":%q,"first_seen":"2026-12-01","last_fetch":"2026-12-01","keys":[],"history":[]}]}`, id, id)
+	t.Cleanup(func() { bridge.Registry = old })
+	return id
+}
+
+func TestRegistry(t *testing.T) {
+	id := setRegistry(t)
+	want := Agent{ID: id, Name: "Bot", Operator: "Example", Listed: true}
+	s := newSigner(t)
+	r := request("site.example")
+	s.sign(r, "https://127.0.0.1", "site.example") // means the well-known directory
+
+	i := newIdentifier(t, WithRegistryOnly(), WithStaticKeys("https://127.0.0.1", s.jwks))
+	if got := i.Identify(r); got.Status != Verified || *got.Agent != want {
+		t.Errorf("verified: got %+v, %+v", got, got.Agent)
+	}
+	// A claim names a listed agent too.
+	i = newIdentifier(t)
+	got := i.Identify(r)
+	if got.Status != Unverified || got.Reason != "key_unavailable" || *got.Agent != want {
+		t.Errorf("unverified: got %+v, %+v", got, got.Agent)
+	}
+	got.Agent.Name = "changed"
+	if again := i.Identify(r); again.Agent.Name != "Bot" {
+		t.Error("a caller changed the registry")
+	}
+	select {
+	case <-bridge.Ready(i):
+	case <-time.After(5 * time.Second):
+		t.Error("never ready")
+	}
+
+	bridge.Registry = []byte("junk")
+	if _, err := New(); err == nil {
+		t.Error("a bad registry was accepted")
+	}
+}
+
+func TestShippedRegistryLoads(t *testing.T) {
+	old := bridge.Registry
+	defer func() { bridge.Registry = old }()
+	bridge.Registry = registryFile
+	i, err := New(WithRegistryOnly())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i.Close() // at once, which stops the fetches
+	if a := i.registry["https://chatgpt.com"+canon.WellKnownPath]; !a.Listed || a.Operator != "OpenAI" {
+		t.Errorf("got %+v", a)
+	}
+}
 
 const testAgent = "https://agent.example/keys"
 

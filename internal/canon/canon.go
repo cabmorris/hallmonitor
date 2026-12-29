@@ -22,8 +22,8 @@ var ErrInvalid = errors.New("canon: invalid agent URL")
 
 // URL is an agent URL in the three forms the verifier needs.
 type URL struct {
-	// Fetch is the URL to request. It is the value as sent, except that a
-	// legacy value without a path has the well-known path added.
+	// Fetch is the URL to request. It is the value as sent, except that a URL
+	// without a path has the well-known path added.
 	Fetch string
 	// Key is the normalized URL with its query. It is the cache key.
 	Key string
@@ -31,17 +31,17 @@ type URL struct {
 	ID string
 }
 
-// Dictionary canonicalizes the value of a Signature-Agent dictionary member.
-func Dictionary(raw string) (URL, error) { return parse(raw, false) }
-
-// Legacy canonicalizes a bare-string Signature-Agent value. If the URL has no
-// path, the well-known directory path is added. A path of "/" is a path.
-func Legacy(raw string) (URL, error) { return parse(raw, true) }
-
-// parse accepts an absolute https URL per RFC 3986. It rejects user information
-// and fragments. The first can disguise the host, and the second is not part of
-// an absolute URI (RFC 3986 section 4.3).
-func parse(raw string, legacy bool) (URL, error) {
+// Parse canonicalizes a Signature-Agent value, in the dictionary form or the
+// legacy one. It accepts an absolute https URL per RFC 3986. It rejects user
+// information and fragments. The first can disguise the host, and the second is
+// not part of an absolute URI (RFC 3986 section 4.3).
+//
+// A URL without a path means the well-known directory on that host. Draft -01
+// section 5.5 says to fetch the value as sent, so this departs from it (PLAN.md
+// section 7). Agents send bare origins and publish their keys at the well-known
+// path, as the draft's own example in section 5.2.5 suggests. A path of "/" is
+// a path, and is fetched as sent.
+func Parse(raw string) (URL, error) {
 	const scheme = "https://"
 	if len(raw) > MaxLength || len(raw) < len(scheme) || !strings.EqualFold(raw[:len(scheme)], scheme) {
 		return URL{}, ErrInvalid
@@ -58,7 +58,7 @@ func parse(raw string, legacy bool) (URL, error) {
 	}
 
 	fetch := raw
-	if legacy && path == "" {
+	if path == "" {
 		path = WellKnownPath
 		fetch = raw[:len(scheme)+end] + path + query
 	}

@@ -69,7 +69,7 @@ func WithRegistryOnly() Option {
 // Signature-Agent. It is repeatable. For the same agent, the last call wins.
 func WithStaticKeys(agentURL string, jwks []byte) Option {
 	return func(c *config) {
-		u, err := canon.Dictionary(agentURL)
+		u, err := canon.Parse(agentURL)
 		if err != nil {
 			c.fail("invalid agent URL %q: want an absolute https URL", agentURL)
 			return

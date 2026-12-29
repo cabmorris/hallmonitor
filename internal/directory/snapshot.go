@@ -128,7 +128,7 @@ func (d *Directory) restore(data []byte) error {
 	}
 	now := d.now()
 	for _, a := range snap.Agents {
-		u, err := canon.Dictionary(a.URL)
+		u, err := canon.Parse(a.URL)
 		if err != nil {
 			continue
 		}

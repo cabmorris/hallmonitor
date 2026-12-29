@@ -23,7 +23,7 @@ Hall Monitor is an open-source Go library and sidecar that identifies bots and a
 | Scope | Identification only. Never rejects a request |
 | Result statuses | `Unsigned`, `Unverified`, `Verified`. A closed set that never changes |
 | Agent identity | The key directory URL named by `Signature-Agent`, normalized per section 7, exposed as an opaque `Agent.ID` string |
-| Legacy header | Accept the bare-string `Signature-Agent` form as a one-member dictionary. If its URL has no path, expand it to the well-known directory path |
+| Legacy header | Accept the bare-string `Signature-Agent` form as a one-member dictionary. |
 | Other HTTP signatures | Signatures without `tag="web-bot-auth"` belong to other protocols and are ignored. A request with only those is `Unsigned` |
 | Algorithms | Ed25519, RSA-PSS-SHA512, ECDSA P-256 SHA-256. Reject HMAC |
 | Validity window | Reject signatures valid for longer than 24h (configurable). Allow 60s clock skew |
@@ -192,10 +192,11 @@ Agent URL rules:
 
 | Input | Directory fetched | `Agent.ID` |
 |---|---|---|
-| Dictionary form | The URL as sent. Draft -01 makes every value a direct key-set URL | The URL, normalized, without its query |
-| Legacy form with a path | The URL as sent | Same as above |
-| Legacy form without a path | The URL plus `/.well-known/http-message-signatures-directory` | The expanded URL |
+| A URL with a path | The URL as sent | The URL, normalized, without its query |
+| A URL without a path | The URL plus `/.well-known/http-message-signatures-directory` | The expanded URL |
 
+- The rules are the same for the dictionary form and the legacy form.
+- Expanding a URL without a path departs from draft -01 section 5.5, which says to fetch the value as sent. Google documents `g="https://agent.bot.goog"` as its header and publishes its keys at the well-known path (checked 2026-12-29). Fetching the origin returns a web page.
 - Normalize per RFC 3986 sections 6.2.2 and 6.2.3. Compare byte for byte.
 - The path is part of the identity. Two paths on one host are two agents.
 - The query is sent in the fetch and is part of the cache key, but not part of `Agent.ID`.

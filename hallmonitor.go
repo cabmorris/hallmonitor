@@ -19,7 +19,9 @@ package hallmonitor
 
 import (
 	"context"
+	_ "embed" // for the registry
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/cabmorris/hallmonitor/internal/jwk"
 	"github.com/cabmorris/hallmonitor/internal/sigbase"
 	"github.com/cabmorris/hallmonitor/internal/verify"
+	"github.com/cabmorris/hallmonitor/internal/yearbook"
 )
 
 // Status says whether a request was signed and whether the signature is proven.
@@ -125,10 +128,15 @@ type Agent struct {
 type Identifier struct {
 	verifier    *verify.Verifier
 	directory   *directory.Directory
+	registry    map[string]Agent // by ID
 	trustedHost bool
 }
 
+//go:embed yearbook/agents.json
+var registryFile []byte
+
 func init() {
+	bridge.Registry = registryFile
 	bridge.Ready = func(i any) <-chan struct{} { return i.(*Identifier).directory.Ready() }
 }
 
@@ -137,6 +145,9 @@ func init() {
 // With no options, it accepts signatures for any host, and it fetches the keys
 // of any agent that a request names. Fetches use https, follow no redirects and
 // never connect to a private address.
+//
+// New also starts fetching the keys of every agent in the registry, and keeps
+// them fresh until Close. It does not wait for those fetches.
 func New(opts ...Option) (*Identifier, error) {
 	c := config{static: verify.StaticKeys{}}
 	for _, o := range opts {
@@ -145,7 +156,24 @@ func New(opts ...Option) (*Identifier, error) {
 	if err := errors.Join(c.errs...); err != nil {
 		return nil, err
 	}
+	known, err := yearbook.Parse(bridge.Registry)
+	if err != nil {
+		return nil, fmt.Errorf("hallmonitor: %w", err)
+	}
+	registry := make(map[string]Agent, len(known.Agents))
+	var pinned []canon.URL
+	for _, a := range known.Agents {
+		u, err := canon.Parse(a.URL)
+		if err != nil {
+			return nil, fmt.Errorf("hallmonitor: registry: %w", err)
+		}
+		registry[u.ID] = Agent{ID: u.ID, Name: a.Name, Operator: a.Operator, Listed: true}
+		if _, ok := c.static[u.Key]; !ok { // static keys are never fetched
+			pinned = append(pinned, u)
+		}
+	}
 	d := directory.New(directory.Config{
+		Pinned:        pinned,
 		PinnedOnly:    c.registryOnly,
 		InlineTimeout: c.fetchTimeout,
 		CacheFile:     c.cacheFile,
@@ -153,6 +181,7 @@ func New(opts ...Option) (*Identifier, error) {
 	})
 	return &Identifier{
 		directory:   d,
+		registry:    registry,
 		trustedHost: c.trustForwardedHost,
 		verifier: verify.New(verify.Config{
 			Keys:        keySource{c.static, d},
@@ -191,7 +220,11 @@ func (i *Identifier) Identify(r *http.Request) Result {
 		out.Status = Verified
 	}
 	if res.Agent.ID != "" {
-		out.Agent = &Agent{ID: res.Agent.ID}
+		agent, ok := i.registry[res.Agent.ID]
+		if !ok {
+			agent.ID = res.Agent.ID
+		}
+		out.Agent = &agent
 	}
 	return out
 }

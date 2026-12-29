@@ -160,11 +160,7 @@ type options struct {
 
 // sign adds Signature-Agent, Signature-Input and Signature to req.
 func sign(req *http.Request, k *key, o options) error {
-	parse := canon.Dictionary
-	if o.legacy {
-		parse = canon.Legacy
-	}
-	if _, err := parse(o.agent); err != nil {
+	if _, err := canon.Parse(o.agent); err != nil {
 		return errors.New("the agent URL must be an absolute https URL without a user or fragment")
 	}
 	if o.validity < time.Second {

@@ -60,7 +60,7 @@ func TestFetch(t *testing.T) {
 		"/large": false, "/gzip": false, "/slow": false, "/headers": false, "/missing": false,
 		canon.WellKnownPath: false, canon.WellKnownPath + "?typed": true,
 	} {
-		u, err := canon.Dictionary("https://a.example.com" + path)
+		u, err := canon.Parse("https://a.example.com" + path)
 		if err != nil {
 			t.Fatal(err)
 		}

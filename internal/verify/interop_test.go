@@ -25,7 +25,7 @@ func TestCloudflareSamples(t *testing.T) {
 		}
 	}
 	readJSON(t, "cloudflare/samples.json", &file)
-	agent, err := canon.Dictionary(file.Agent)
+	agent, err := canon.Parse(file.Agent)
 	if err != nil {
 		t.Fatal(err)
 	}

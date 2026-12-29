@@ -1,0 +1,15 @@
+# Agents that publish Web Bot Auth keys, by their key directory.
+# agents.json has their names and provenance. cmd/attendance writes both files.
+https://agent.bot.goog/.well-known/http-message-signatures-directory
+https://ahrefs.com/.well-known/http-message-signatures-directory
+https://api.firecrawl.dev/.well-known/http-message-signatures-directory
+https://chatgpt.com/.well-known/http-message-signatures-directory
+https://r.jina.ai/.well-known/http-message-signatures-directory
+https://search.bot.kernel.sh/.well-known/http-message-signatures-directory
+https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev/.well-known/http-message-signatures-directory
+https://www.browserbase.com/.well-known/http-message-signatures-directory
+https://www.hyperbrowser.ai/.well-known/http-message-signatures-directory
+https://www.kernel.sh/.well-known/http-message-signatures-directory
+https://www.klaviyo.com/.well-known/http-message-signatures-directory
+https://www.tavily.com/.well-known/http-message-signatures-directory
+https://you.com/.well-known/http-message-signatures-directory

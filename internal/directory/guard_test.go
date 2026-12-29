@@ -47,7 +47,7 @@ func TestIsPublic(t *testing.T) {
 
 func fetchWith(t *testing.T, g *guard, raw string) error {
 	t.Helper()
-	u, err := canon.Dictionary(raw)
+	u, err := canon.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

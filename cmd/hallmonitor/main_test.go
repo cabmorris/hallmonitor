@@ -22,8 +22,15 @@ import (
 	"time"
 
 	"github.com/cabmorris/hallmonitor"
+	"github.com/cabmorris/hallmonitor/internal/bridge"
 	"github.com/cabmorris/hallmonitor/internal/jwk"
 )
+
+// TestMain empties the registry, because New fetches the keys of its agents.
+func TestMain(m *testing.M) {
+	bridge.Registry = []byte(`{"version":1,"agents":[]}`)
+	os.Exit(m.Run())
+}
 
 const testAgent = "https://agent.example/keys"
 

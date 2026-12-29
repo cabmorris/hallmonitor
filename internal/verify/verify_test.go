@@ -139,7 +139,7 @@ func verifier(t testing.TB, c Config, agents map[string][]signer) *Verifier {
 	t.Helper()
 	static := StaticKeys{}
 	for agent, signers := range agents {
-		u, err := canon.Dictionary(agent)
+		u, err := canon.Parse(agent)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,14 +182,12 @@ func TestDraftVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	static := StaticKeys{}
-	for _, parse := range []func(string) (canon.URL, error){canon.Dictionary, canon.Legacy} {
-		u, err := parse("https://signature-agent.test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := static.Add(u, keys); err != nil {
-			t.Fatal(err)
-		}
+	u, err := canon.Parse("https://signature-agent.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := static.Add(u, keys); err != nil {
+		t.Fatal(err)
 	}
 	if len(file.Requests) != 4 {
 		t.Fatalf("got %d vectors, want 4", len(file.Requests))
@@ -207,10 +205,7 @@ func TestDraftVectors(t *testing.T) {
 				t.Errorf("test keys must be rejected by default: got %+v", r)
 			}
 			v.allowTestKeys = true
-			want := "https://signature-agent.test/"
-			if strings.HasPrefix(vec.Headers["Signature-Agent"], `"`) {
-				want = "https://signature-agent.test" + canon.WellKnownPath
-			}
+			want := "https://signature-agent.test" + canon.WellKnownPath
 			if r := v.Verify(context.Background(), m); !r.Verified || r.Agent.ID != want {
 				t.Errorf("got %+v", r)
 			}

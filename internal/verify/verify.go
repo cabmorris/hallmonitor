@@ -298,7 +298,7 @@ func parseAgents(p *sfv.Parser, lines []string) (agentSet, bool) {
 // 5.2.1, so a relabeled signature does not verify.
 func (a agentSet) find(label string) (canon.URL, bool) {
 	if a.legacy {
-		u, err := canon.Legacy(a.value.Text())
+		u, err := canon.Parse(a.value.Text())
 		return u, err == nil
 	}
 	for i := range a.members {
@@ -310,7 +310,7 @@ func (a agentSet) find(label string) (canon.URL, bool) {
 		if m.IsInner || m.Value.Kind != sfv.String || len(m.Params) > 0 {
 			break
 		}
-		u, err := canon.Dictionary(m.Value.Text())
+		u, err := canon.Parse(m.Value.Text())
 		return u, err == nil
 	}
 	return canon.URL{}, false
