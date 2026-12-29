@@ -146,18 +146,18 @@ type Parser struct {
 	params  []Param
 }
 
-// Reset drops references to earlier input and keeps the buffers.
+// Reset drops references to earlier input and keeps the buffers. It clears only
+// the entries in use, so its cost follows the last input and not the largest.
 func (p *Parser) Reset() {
-	clear(p.members[:cap(p.members)])
-	clear(p.items[:cap(p.items)])
-	clear(p.params[:cap(p.params)])
+	clear(p.members)
+	clear(p.items)
+	clear(p.params)
 	p.in, p.pos = "", 0
 	p.members, p.items, p.params = p.members[:0], p.items[:0], p.params[:0]
 }
 
 func (p *Parser) start(lines []string) error {
-	p.members, p.items, p.params = p.members[:0], p.items[:0], p.params[:0]
-	p.in, p.pos = "", 0
+	p.Reset()
 	size := 0
 	for _, l := range lines {
 		size += len(l) + 2
