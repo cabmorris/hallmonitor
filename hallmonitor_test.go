@@ -1,0 +1,284 @@
+package hallmonitor
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cabmorris/hallmonitor/internal/jwk"
+)
+
+const testAgent = "https://agent.example/keys"
+
+type signer struct {
+	private ed25519.PrivateKey
+	jwks    []byte
+	keyID   string
+}
+
+func newSigner(t testing.TB) signer {
+	t.Helper()
+	pub, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwks := fmt.Appendf(nil, `{"keys":[{"kty":"OKP","crv":"Ed25519","x":"%s"}]}`, base64.RawURLEncoding.EncodeToString(pub))
+	keys, err := jwk.ParseSet(jwks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer{private, jwks, keys[0].Thumbprint}
+}
+
+// sign writes the signature base by hand, so these tests do not rely on the
+// library's own.
+func (s signer) sign(r *http.Request, agent, authority string) {
+	now := time.Now().Unix()
+	params := fmt.Sprintf(`("@authority" "signature-agent";key="sig1");created=%d;expires=%d;keyid="%s";tag="web-bot-auth"`, now, now+300, s.keyID)
+	base := fmt.Sprintf("\"@authority\": %s\n\"signature-agent\";key=\"sig1\": \"%s\"\n\"@signature-params\": %s", authority, agent, params)
+	r.Header.Set("Signature-Agent", `sig1="`+agent+`"`)
+	r.Header.Set("Signature-Input", "sig1="+params)
+	r.Header.Set("Signature", "sig1=:"+base64.StdEncoding.EncodeToString(ed25519.Sign(s.private, []byte(base)))+":")
+}
+
+func newIdentifier(t testing.TB, opts ...Option) *Identifier {
+	t.Helper()
+	i, err := New(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { i.Close() })
+	return i
+}
+
+func request(host string) *http.Request {
+	r := httptest.NewRequest("GET", "/page", nil)
+	r.Host = host
+	return r
+}
+
+func TestIdentify(t *testing.T) {
+	s := newSigner(t)
+	i := newIdentifier(t, WithStaticKeys(testAgent, s.jwks))
+
+	if r := i.Identify(request("site.example")); r != (Result{}) || r.Status != Unsigned {
+		t.Errorf("unsigned: got %+v", r)
+	}
+
+	r := request("Site.example")
+	s.sign(r, testAgent, "site.example")
+	got := i.Identify(r)
+	if got.Status != Verified || got.Method != "web-bot-auth" || got.Reason != "" || got.Agent == nil || *got.Agent != (Agent{ID: testAgent}) {
+		t.Errorf("verified: got %+v, %+v", got, got.Agent)
+	}
+
+	r.Host = "other.example"
+	got = i.Identify(r)
+	if got.Status != Unverified || got.Method != "web-bot-auth" || got.Reason != "bad_signature" || got.Agent == nil || got.Agent.ID != testAgent {
+		t.Errorf("unverified: got %+v, %+v", got, got.Agent)
+	}
+
+	r.Header.Del("Signature-Agent")
+	if got = i.Identify(r); got.Status != Unverified || got.Reason != "malformed" || got.Agent != nil {
+		t.Errorf("no agent: got %+v", got)
+	}
+
+	r = request("site.example:443")
+	r.TLS = &tls.ConnectionState{}
+	s.sign(r, testAgent, "site.example")
+	if got = i.Identify(r); got.Status != Verified {
+		t.Errorf("over TLS: got %+v", got)
+	}
+
+	r = request("site.example")
+	r.Header.Set("Signature-Input", `x=();tag="other"`)
+	r.Header.Set("Signature", "x=:aGk=:")
+	if got = i.Identify(r); got != (Result{}) {
+		t.Errorf("another protocol's signature: got %+v", got)
+	}
+}
+
+func TestHostOptions(t *testing.T) {
+	s := newSigner(t)
+	static := WithStaticKeys(testAgent, s.jwks)
+	for _, tt := range []struct {
+		name      string
+		opts      []Option
+		forwarded []string
+		reason    string // "" means verified
+	}{
+		{"listed", []Option{WithHostnames("other.example", "Inner.example")}, nil, ""},
+		{"not listed", []Option{WithHostnames("other.example")}, nil, "authority_mismatch"},
+		{"forwarded host is ignored", nil, []string{"public.example"}, ""},
+		{"forwarded host", []Option{WithTrustForwardedHost()}, []string{"public.example"}, "bad_signature"},
+		{"last forwarded host", []Option{WithTrustForwardedHost()}, []string{"public.example", "a.example, inner.example"}, ""},
+		{"empty forwarded host", []Option{WithTrustForwardedHost()}, []string{""}, ""},
+		{"no forwarded host", []Option{WithTrustForwardedHost()}, nil, ""},
+	} {
+		r := request("inner.example")
+		s.sign(r, testAgent, "inner.example")
+		if tt.forwarded != nil {
+			r.Header["X-Forwarded-Host"] = tt.forwarded
+		}
+		if got := newIdentifier(t, append(tt.opts, static)...).Identify(r); got.Reason != tt.reason || (got.Status == Verified) != (tt.reason == "") {
+			t.Errorf("%s: got %+v", tt.name, got)
+		}
+	}
+}
+
+func TestKeysThatCannotBeFetched(t *testing.T) {
+	s := newSigner(t)
+	for name, i := range map[string]*Identifier{
+		"private address": newIdentifier(t),
+		"registry only":   newIdentifier(t, WithRegistryOnly()),
+	} {
+		r := request("site.example")
+		s.sign(r, "https://127.0.0.1/keys", "site.example")
+		if got := i.Identify(r); got.Status != Unverified || got.Reason != "key_unavailable" || got.Agent.ID != "https://127.0.0.1/keys" {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+	// Static keys work in registry-only mode.
+	r := request("site.example")
+	s.sign(r, testAgent, "site.example")
+	if got := newIdentifier(t, WithRegistryOnly(), WithStaticKeys(testAgent, s.jwks)).Identify(r); got.Status != Verified {
+		t.Errorf("static keys: got %+v", got)
+	}
+}
+
+func TestMaxValidity(t *testing.T) {
+	s := newSigner(t)
+	r := request("site.example")
+	s.sign(r, testAgent, "site.example") // valid for 5 minutes
+	i := newIdentifier(t, WithStaticKeys(testAgent, s.jwks), WithMaxValidity(time.Minute))
+	if got := i.Identify(r); got.Reason != "window_too_long" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestInvalidOptions(t *testing.T) {
+	s := newSigner(t)
+	for name, o := range map[string]Option{
+		"URL as hostname":  WithHostnames("https://a.example"),
+		"wildcard":         WithHostnames("*.a.example"),
+		"empty hostname":   WithHostnames(""),
+		"http agent":       WithStaticKeys("http://a.example", s.jwks),
+		"bad key set":      WithStaticKeys(testAgent, []byte("junk")),
+		"empty key set":    WithStaticKeys(testAgent, []byte(`{"keys":[]}`)),
+		"zero validity":    WithMaxValidity(0),
+		"negative timeout": WithFetchTimeout(-1),
+	} {
+		if i, err := New(o); err == nil || i != nil || !strings.HasPrefix(err.Error(), "hallmonitor: ") {
+			t.Errorf("%s: got %v, %v", name, i, err)
+		}
+	}
+	// Every bad option is reported, not only the first.
+	if _, err := New(WithHostnames("a/b"), WithMaxValidity(0)); err == nil || strings.Count(err.Error(), "hallmonitor: ") != 2 {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestLoggerAndCacheFile(t *testing.T) {
+	s := newSigner(t)
+	// A saved cache verifies requests without a fetch.
+	now := time.Now().Unix()
+	file := filepath.Join(t.TempDir(), "cache.json")
+	var set struct{ Keys json.RawMessage }
+	if err := json.Unmarshal(s.jwks, &set); err != nil {
+		t.Fatal(err)
+	}
+	data := fmt.Sprintf(`{"version":1,"agents":[{"url":%q,"fetched":%d,"expires":%d,"keys":%s}]}`, testAgent, now-10, now+3600, set.Keys)
+	if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	i := newIdentifier(t, WithCacheFile(file), WithFetchTimeout(time.Second),
+		WithLogger(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	r := request("site.example")
+	s.sign(r, testAgent, "site.example")
+	if got := i.Identify(r); got.Status != Verified {
+		t.Errorf("got %+v", got)
+	}
+	if err := i.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := i.Identify(r); got.Status != Verified {
+		t.Errorf("after Close: got %+v", got)
+	}
+	if !strings.Contains(log.String(), s.keyID) {
+		t.Errorf("the signature was not logged: %s", log.String())
+	}
+}
+
+func TestMiddleware(t *testing.T) {
+	s := newSigner(t)
+	i := newIdentifier(t, WithStaticKeys(testAgent, s.jwks))
+	var got Result
+	var ok bool
+	h := Middleware(i)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, ok = FromContext(r.Context())
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	signed, tampered := request("site.example"), request("other.example")
+	s.sign(signed, testAgent, "site.example")
+	s.sign(tampered, testAgent, "site.example")
+	for want, r := range map[Status]*http.Request{Unsigned: request("site.example"), Verified: signed, Unverified: tampered} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if !ok || got.Status != want {
+			t.Errorf("%v: got %+v, %v", want, got, ok)
+		}
+		if w.Code != http.StatusTeapot {
+			t.Errorf("%v: got status %d; the middleware must pass every request through", want, w.Code)
+		}
+	}
+	if r, ok := FromContext(context.Background()); ok || r != (Result{}) {
+		t.Errorf("empty context: got %+v, %v", r, ok)
+	}
+}
+
+func TestStatusString(t *testing.T) {
+	for s, want := range map[Status]string{Unsigned: "unsigned", Unverified: "unverified", Verified: "verified"} {
+		if s.String() != want {
+			t.Errorf("got %s, want %s", s, want)
+		}
+	}
+}
+
+// BenchmarkIdentify reports the 99th percentile as p99-ns/op. The target is
+// under 100,000 for an Ed25519 key and a warm cache.
+func BenchmarkIdentify(b *testing.B) {
+	s := newSigner(b)
+	i := newIdentifier(b, WithStaticKeys(testAgent, s.jwks))
+	signed := request("site.example")
+	s.sign(signed, testAgent, "site.example")
+	for name, r := range map[string]*http.Request{"Unsigned": request("site.example"), "Ed25519": signed} {
+		b.Run(name, func(b *testing.B) {
+			took := make([]time.Duration, 0, 1<<16)
+			b.ReportAllocs()
+			for b.Loop() {
+				start := time.Now()
+				i.Identify(r)
+				if d := time.Since(start); len(took) < cap(took) {
+					took = append(took, d)
+				}
+			}
+			slices.Sort(took)
+			b.ReportMetric(float64(took[len(took)*99/100].Nanoseconds()), "p99-ns/op")
+		})
+	}
+}

@@ -535,6 +535,36 @@ func TestHostnames(t *testing.T) {
 	}
 }
 
+func TestSchemeBehindProxy(t *testing.T) {
+	s := edSigner(t, "")
+	v := verifier(t, Config{}, map[string][]signer{agentURL: {s}})
+	for _, tt := range []struct {
+		component, signed, received string // schemes
+		authority                   string // as received
+		ok                          bool
+	}{
+		{"@target-uri", "https", "http", "site.test", true},
+		{"@scheme", "https", "http", "site.test", true},
+		{"@target-uri", "http", "http", "site.test", true},
+		{"@target-uri", "https", "https", "site.test", true},
+		{"@target-uri", "http", "https", "site.test", false},
+		{"@authority", "https", "http", "site.test:443", true},
+		{"@authority", "https", "http", "site.test:444", false},
+	} {
+		m := message()
+		m.Scheme = tt.signed
+		member := covered("s")
+		if tt.component != "@authority" {
+			member = `("@authority" "` + tt.component + `" "signature-agent";key="s")`
+		}
+		attach(t, m, s, "s", agentURL, member+params(s.keyID))
+		m.Scheme, m.Authority = tt.received, tt.authority
+		if r := v.Verify(context.Background(), m); r.Verified != tt.ok || (!tt.ok && r.Reason != BadSignature) {
+			t.Errorf("%+v: got %+v", tt, r)
+		}
+	}
+}
+
 func TestLogging(t *testing.T) {
 	s := edSigner(t, "")
 	m := message()

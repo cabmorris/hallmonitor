@@ -36,6 +36,7 @@ Hall Monitor is an open-source Go library and sidecar that identifies bots and a
 | Multiple signatures | Every signature evaluated independently. `Agent` is the first verified signature in header order |
 | Agent URL scheme | `https` only, including agents supplied through `WithStaticKeys`. Any other scheme is `malformed` |
 | Authority check | Compare the signed `@authority` against configured hostnames, falling back to `Host`. `@authority` is rebuilt from the request's host. If hostnames are configured and that host is not one of them, the reason is `authority_mismatch`. Never trust `X-Forwarded-Host` unless configured to |
+| Request scheme | `https` when the request arrived over TLS. Otherwise a proxy may have ended TLS, so a signature that covers the scheme is checked as `https` first and then as `http` |
 | Dependencies | Go standard library and `golang.org/x` only. Support the two most recent Go releases (1.26 and 1.27 as of December 2026) |
 | Versioning | v0.x until the WG draft is near final, then v1.0 |
 | Observability | `log/slog` structured logs. The sidecar writes Prometheus text format directly, without the Prometheus client library |

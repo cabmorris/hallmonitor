@@ -148,6 +148,7 @@ type scratch struct {
 	agent, input, sigs sfv.Parser
 	builder            sigbase.Builder
 	base, sig          []byte
+	alt                sigbase.Message
 }
 
 var pool = sync.Pool{New: func() any { return new(scratch) }}
@@ -157,6 +158,7 @@ func (s *scratch) release() {
 	s.input.Reset()
 	s.sigs.Reset()
 	s.builder.Reset()
+	s.alt = sigbase.Message{}
 	pool.Put(s)
 }
 
@@ -392,6 +394,21 @@ func (v *Verifier) reason(ctx context.Context, s *scratch, m *sigbase.Message, l
 		return KeyExpired
 	}
 
+	// A plain http request may have reached a proxy over https. The signature
+	// says which: only the scheme the agent signed can verify.
+	if m.Scheme == "http" && dependsOnScheme(sig, m.Authority) {
+		s.alt = *m
+		s.alt.Scheme = "https"
+		s.alt.Authority = sigbase.NormalizeAuthority(m.Authority, "https")
+		if s.verify(&s.alt, sig, value, key) == "" {
+			return ""
+		}
+	}
+	return s.verify(m, sig, value, key)
+}
+
+// verify builds the signature base and checks the signature value.
+func (s *scratch) verify(m *sigbase.Message, sig sfv.Member, value sfv.Value, key *jwk.Key) Reason {
 	var err error
 	if s.base, err = s.builder.Append(s.base[:0], m, sig); err != nil {
 		switch {
@@ -431,6 +448,21 @@ func coversRequired(sig sfv.Member, legacy bool) bool {
 		}
 	}
 	return target && agent
+}
+
+// dependsOnScheme reports whether the signature base for sig would differ
+// between http and https. The authority does when it names the https port.
+func dependsOnScheme(sig sfv.Member, authority string) bool {
+	if strings.HasSuffix(authority, ":443") {
+		return true
+	}
+	for i := range sig.Inner {
+		switch sig.Inner[i].Value.Text() {
+		case "@target-uri", "@scheme":
+			return true
+		}
+	}
+	return false
 }
 
 func (v *Verifier) acceptsHost(authority string) bool {
