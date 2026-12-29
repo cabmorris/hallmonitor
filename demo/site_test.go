@@ -1,0 +1,138 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+var seed = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+
+// start runs the demo as a local run does, with an http BASE_URL.
+func start(t *testing.T) (base string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base = "http://" + l.Addr().String()
+	s, err := newSite(base, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &httptest.Server{Listener: l, Config: &http.Server{Handler: s.handler()}}
+	srv.Start()
+	t.Cleanup(func() { srv.Close(); s.close() })
+	return base
+}
+
+func call(t *testing.T, method, url string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(body)
+}
+
+func TestPanels(t *testing.T) {
+	base := start(t)
+	agentURL := "https" + strings.TrimPrefix(base, "http") + directoryPath
+	for _, tt := range []struct{ method, path, status, reason, agent string }{
+		{"GET", "/identify", "unsigned", "", ""},
+		{"POST", "/demo/signed", "verified", "", agentURL},
+		{"POST", "/demo/tampered", "unverified", "bad_signature", agentURL},
+	} {
+		resp, body := call(t, tt.method, base+tt.path)
+		var got result
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatalf("%s: %v: %s", tt.path, err, body)
+		}
+		id := ""
+		if got.Agent != nil {
+			id = got.Agent.ID
+		}
+		if resp.StatusCode != 200 || got.Status != tt.status || got.Reason != tt.reason || id != tt.agent {
+			t.Errorf("%s: got %d %s", tt.path, resp.StatusCode, body)
+		}
+		for _, key := range []string{`"status"`, `"method"`, `"reason"`, `"agent"`} {
+			if !strings.Contains(body, key) {
+				t.Errorf("%s: the reply lacks %s", tt.path, key)
+			}
+		}
+	}
+}
+
+// Unlisted agents and bad input are reported, never rejected.
+func TestIdentifyNeverRejects(t *testing.T) {
+	base := start(t)
+	req, _ := http.NewRequest("GET", base+"/identify", nil)
+	req.Header.Set("Signature-Input", `x=("@authority");tag="web-bot-auth"`)
+	req.Header.Set("Signature", "junk(")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got result
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || resp.StatusCode != 200 || got.Status != "unverified" || got.Agent != nil {
+		t.Errorf("got %d %+v, %v", resp.StatusCode, got, err)
+	}
+}
+
+func TestPageAndRoutes(t *testing.T) {
+	base := start(t)
+	resp, body := call(t, "GET", base+"/")
+	if resp.StatusCode != 200 || !strings.Contains(body, "curl "+base+"/identify") || !strings.Contains(body, "chatgpt.com") {
+		t.Errorf("page: got %d", resp.StatusCode)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {
+		t.Errorf("got policy %q", csp)
+	}
+	resp, body = call(t, "GET", base+directoryPath)
+	if resp.Header.Get("Content-Type") != directoryMediaType || resp.Header.Get("Cache-Control") != "max-age=3600" ||
+		resp.Header.Get("Signature") == "" || !strings.Contains(body, `"kty":"OKP"`) {
+		t.Errorf("directory: got %v %s", resp.Header, body)
+	}
+	for path, want := range map[string]int{"/health": 200, "/style.css": 200, "/app.js": 200, "/web/agents.json": 404, "/other": 404, "/demo/signed": 405} {
+		if resp, _ := call(t, "GET", base+path); resp.StatusCode != want {
+			t.Errorf("%s: got %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+}
+
+func TestConfiguration(t *testing.T) {
+	for name, tt := range map[string][2]string{
+		"https without a seed": {"https://demo.example", ""},
+		"short seed":           {"https://demo.example", "c2hvcnQ="},
+		"bad base64":           {"https://demo.example", "?"},
+		"no scheme":            {"demo.example", seed},
+		"path":                 {"https://demo.example/x", seed},
+	} {
+		if _, err := newSite(tt[0], tt[1]); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	a, err := newAgent(seed, "demo.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := newAgent(seed+"\n", "demo.example")
+	if b == nil || a.keyID != b.keyID || a.url != "https://demo.example"+directoryPath {
+		t.Error("the same seed gave another agent")
+	}
+}

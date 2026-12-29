@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="See how Hall Monitor identifies bots and agents from signed HTTP requests.">
+<title>Hall Monitor demo</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Hall Monitor</h1>
+  <p class="lede">Hall Monitor tells you which bot or agent sent an HTTP request, by checking its <a href="https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/">Web Bot Auth</a> signature. It reports what it finds and never blocks a request.</p>
+  <dl class="key">
+    <div><dt class="verified">verified</dt><dd>A key published at the agent's URL signed the request.</dd></div>
+    <div><dt class="unverified">unverified</dt><dd>The request is signed, but not proven. The agent is only a claim.</dd></div>
+    <div><dt class="unsigned">unsigned</dt><dd>No signature. The sender is unknown.</dd></div>
+  </dl>
+</header>
+<main>
+  <noscript><p>The three checks below need JavaScript. The curl commands further down work without it.</p></noscript>
+
+  <section data-method="GET" data-path="/identify" data-auto>
+    <div class="about">
+      <h2>Your request</h2>
+      <p>Your browser sent this page a request. Browsers do not sign requests, so Hall Monitor cannot say who sent it.</p>
+      <button type="button">Check again</button>
+    </div>
+    <div class="slip" aria-live="polite"></div>
+  </section>
+
+  <section data-method="POST" data-path="/demo/signed">
+    <div class="about">
+      <h2>A signed request</h2>
+      <p>This site has its own agent with its own key. The agent signs a request and sends it back here. Hall Monitor gets the agent's public key and checks the signature.</p>
+      <button type="button">Send a signed request</button>
+    </div>
+    <div class="slip" aria-live="polite"></div>
+  </section>
+
+  <section data-method="POST" data-path="/demo/tampered">
+    <div class="about">
+      <h2>A tampered request</h2>
+      <p>The same agent signs a request that includes an <code>X-Demo-Note</code> header. The header's value then changes, so the signature no longer matches.</p>
+      <button type="button">Send a tampered request</button>
+    </div>
+    <div class="slip" aria-live="polite"></div>
+  </section>
+
+  <section class="wide">
+    <h2>Try it yourself</h2>
+    <p>Send an unsigned request:</p>
+    <pre><code>curl {{.Base}}/identify</code></pre>
+    <p>Install the test signer, which needs Go, and make a key:</p>
+    <pre><code>go install github.com/cabmorris/hallmonitor/cmd/hallmonitor-sign@latest
+hallmonitor-sign keygen -out key.pem</code></pre>
+    <p>Sign a request as an agent that does not publish your key. The reply is <code>unverified</code>, with the reason <code>key_unavailable</code>:</p>
+    <pre><code>hallmonitor-sign send -key key.pem -agent https://example.com/keys.json {{.Base}}/identify</code></pre>
+    <p>To get <code>verified</code>, publish your public key at an https URL that you control, and use that URL as the agent:</p>
+    <pre><code>hallmonitor-sign directory -key key.pem &gt; keys.json</code></pre>
+  </section>
+
+  <section class="wide">
+    <h2>Known agents</h2>
+    <p>Hall Monitor's registry lists these agents. Each entry came from the agent's own domain. A listing says who publishes the keys. It does not recommend the agent.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Known agents">
+      <table>
+        <thead><tr><th scope="col">Agent</th><th scope="col">Operator</th><th scope="col">Keys published at</th><th scope="col">Source</th></tr></thead>
+        <tbody>
+        {{- range .Agents}}
+          <tr><td>{{.Name}}</td><td>{{.Operator}}</td><td><code>{{host .URL}}</code></td><td><a href="{{.Evidence}}" rel="noreferrer">{{source .Source}}</a></td></tr>
+        {{- end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>This demo stores nothing about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
+  <p><a href="https://github.com/cabmorris/hallmonitor">Source code and documentation</a></p>
+</footer>
+</body>
+</html>
