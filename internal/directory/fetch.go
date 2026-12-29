@@ -1,0 +1,219 @@
+package directory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cabmorris/hallmonitor/internal/canon"
+	"github.com/cabmorris/hallmonitor/internal/jwk"
+)
+
+// mediaType is required for directories at the well-known path. Draft -01 sets
+// no media type for other URLs (section 5.5.1).
+const mediaType = "application/http-message-signatures-directory+json"
+
+// Bounds on how long a directory is cached.
+const (
+	minTTL = 5 * time.Minute
+	maxTTL = 24 * time.Hour
+)
+
+// fetched is a successful fetch.
+type fetched struct {
+	keys    []jwk.Key
+	ttl     time.Duration
+	noStore bool
+	// proven holds the thumbprints of keys with a valid directory signature.
+	proven map[string]bool
+	signed bool // the response has directory signatures, valid or not
+}
+
+// fetchError is a failed fetch.
+type fetchError struct {
+	err        error
+	retryAfter time.Duration // from Retry-After; 0 if absent
+}
+
+func (e *fetchError) Error() string { return e.err.Error() }
+func (e *fetchError) Unwrap() error { return e.err }
+
+// fetcher requests key directories through the SSRF guard.
+type fetcher struct {
+	client *http.Client
+	now    func() time.Time
+}
+
+func newFetcher(g *guard, now func() time.Time) *fetcher {
+	return &fetcher{now: now, client: &http.Client{
+		Transport: g.transport(),
+		// Draft -01 section 5.5: redirects must not be followed. The 3xx
+		// response then fails the status check.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+// fetch requests u. The deadline of ctx bounds the whole exchange, including
+// reading the body.
+func (f *fetcher) fetch(ctx context.Context, u canon.URL) (*fetched, error) {
+	target, err := url.Parse(u.Fetch)
+	if err != nil {
+		return nil, &fetchError{err: err}
+	}
+	if !strings.EqualFold(target.Scheme, "https") || target.User != nil {
+		return nil, &fetchError{err: errors.New("agent URL is not https")}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, &fetchError{err: err}
+	}
+	req.Header.Set("Accept", mediaType+", application/json;q=0.9")
+	req.Header.Set("User-Agent", "hallmonitor")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, &fetchError{err: err}
+	}
+	defer resp.Body.Close()
+	now := f.now()
+	if resp.StatusCode != http.StatusOK {
+		return nil, &fetchError{
+			err:        fmt.Errorf("status %d", resp.StatusCode),
+			retryAfter: retryAfter(resp.Header.Get("Retry-After"), now),
+		}
+	}
+	// No coding was offered, so none should be used. Refusing one means the
+	// size limit below is on decoded bytes, with nothing left to expand.
+	if ce := resp.Header.Get("Content-Encoding"); ce != "" && !strings.EqualFold(ce, "identity") {
+		return nil, &fetchError{err: errors.New("unexpected content encoding")}
+	}
+	if isWellKnown(u.ID) {
+		if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || mt != mediaType {
+			return nil, &fetchError{err: errors.New("wrong media type for the well-known path")}
+		}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, jwk.MaxSize+1))
+	if err != nil {
+		return nil, &fetchError{err: err}
+	}
+	keys, err := jwk.ParseSet(body) // rejects a body over jwk.MaxSize
+	if err != nil {
+		return nil, &fetchError{err: err}
+	}
+	out := &fetched{keys: keys}
+	out.ttl, out.noStore = lifetime(resp.Header, now)
+	out.proven, out.signed = prove(resp.Header, authority(u), body, keys, now)
+	return out, nil
+}
+
+// isWellKnown reports whether the whole path of a normalized URL is the
+// well-known path.
+func isWellKnown(id string) bool {
+	rest := strings.TrimPrefix(id, "https://")
+	i := strings.IndexByte(rest, '/')
+	return i >= 0 && rest[i:] == canon.WellKnownPath
+}
+
+// authority returns the normalized host and port of u.
+func authority(u canon.URL) string {
+	rest := strings.TrimPrefix(u.ID, "https://")
+	host, _, _ := strings.Cut(rest, "/")
+	return host
+}
+
+// lifetime returns how long to cache a response, from Cache-Control or Expires,
+// within [minTTL, maxTTL].
+//
+// The floor applies to no-store and no-cache too. That departs from RFC 9111 on
+// purpose (PLAN.md section 6): honoring them would mean a fetch per request.
+// noStore keeps the directory out of the cache file.
+func lifetime(h http.Header, now time.Time) (ttl time.Duration, noStore bool) {
+	maxAge, noCache := int64(-1), false
+	for _, line := range h.Values("Cache-Control") {
+		for line != "" {
+			var name, value string
+			name, value, line = nextDirective(line)
+			switch strings.ToLower(name) {
+			case "no-store":
+				noStore = true
+			case "no-cache":
+				noCache = true
+			case "max-age":
+				n := parseSeconds(value) // an invalid value counts as stale
+				if maxAge < 0 || n < maxAge {
+					maxAge = n
+				}
+			}
+		}
+	}
+	switch {
+	case noStore || noCache:
+	case maxAge >= 0:
+		ttl = time.Duration(maxAge-min(maxAge, parseSeconds(h.Get("Age")))) * time.Second
+	default:
+		if expires, err := http.ParseTime(h.Get("Expires")); err == nil {
+			date, err := http.ParseTime(h.Get("Date"))
+			if err != nil {
+				date = now
+			}
+			ttl = expires.Sub(date)
+		}
+	}
+	return min(max(ttl, minTTL), maxTTL), noStore
+}
+
+// nextDirective splits the first directive from a Cache-Control value. A quoted
+// value can contain commas.
+func nextDirective(s string) (name, value, rest string) {
+	i := strings.IndexAny(s, ",=")
+	if i < 0 {
+		return strings.TrimSpace(s), "", ""
+	}
+	name = strings.TrimSpace(s[:i])
+	if s[i] == ',' {
+		return name, "", s[i+1:]
+	}
+	s = strings.TrimLeft(s[i+1:], " \t")
+	if strings.HasPrefix(s, `"`) {
+		s = s[1:]
+		end := 0
+		for end < len(s) && s[end] != '"' {
+			if s[end] == '\\' && end+1 < len(s) {
+				end++
+			}
+			end++
+		}
+		value, s = s[:end], s[min(end+1, len(s)):]
+		_, rest, _ = strings.Cut(s, ",")
+		return name, value, rest
+	}
+	value, rest, _ = strings.Cut(s, ",")
+	return name, strings.TrimSpace(value), rest
+}
+
+// parseSeconds parses a non-negative count of seconds. It caps large values at
+// a year, so that conversions cannot overflow, and returns 0 for invalid ones.
+func parseSeconds(s string) int64 {
+	const year = 365 * 24 * 60 * 60
+	n, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return year
+	}
+	if err != nil {
+		return 0
+	}
+	return int64(min(n, year))
+}
+
+func retryAfter(s string, now time.Time) time.Duration {
+	if t, err := http.ParseTime(s); err == nil {
+		return max(t.Sub(now), 0)
+	}
+	return time.Duration(parseSeconds(s)) * time.Second
+}

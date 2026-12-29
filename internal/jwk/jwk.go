@@ -204,3 +204,31 @@ func thumbprint(canonical string) string {
 	sum := sha256.Sum256([]byte(canonical))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
+
+// MarshalJSON encodes k's public members and validity times. It fails for an
+// Unsupported key, whose members are not kept.
+func (k Key) MarshalJSON() ([]byte, error) {
+	enc := base64.RawURLEncoding.EncodeToString
+	m := map[string]any{}
+	switch pub := k.Public.(type) {
+	case ed25519.PublicKey:
+		m["kty"], m["crv"], m["x"] = "OKP", "Ed25519", enc(pub)
+	case *ecdsa.PublicKey:
+		p, err := pub.Bytes()
+		if err != nil {
+			return nil, err
+		}
+		m["kty"], m["crv"], m["x"], m["y"] = "EC", "P-256", enc(p[1:33]), enc(p[33:])
+	case *rsa.PublicKey:
+		m["kty"], m["n"], m["e"] = "RSA", enc(pub.N.Bytes()), enc(big.NewInt(int64(pub.E)).Bytes())
+	default:
+		return nil, errors.New("jwk: unsupported key cannot be encoded")
+	}
+	if k.NotBefore != math.MinInt64 {
+		m["nbf"] = k.NotBefore
+	}
+	if k.NotAfter != math.MaxInt64 {
+		m["exp"] = k.NotAfter
+	}
+	return json.Marshal(m)
+}

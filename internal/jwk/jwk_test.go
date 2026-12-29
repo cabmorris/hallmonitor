@@ -5,10 +5,12 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -214,5 +216,28 @@ func BenchmarkParseSetP256(b *testing.B) {
 		if ks, err := ParseSet(data); err != nil || len(ks) != 1 {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestMarshalRoundTrip(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/rfc9421-keys.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := ParseSet(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys[0].NotBefore, keys[0].NotAfter = 100, 200
+	out, err := json.Marshal(map[string]any{"keys": keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := ParseSet(out)
+	if err != nil || !reflect.DeepEqual(again, keys) {
+		t.Errorf("got %+v, %v\nwant %+v", again, err, keys)
+	}
+	if _, err := json.Marshal(Key{}); err == nil {
+		t.Error("encoded an unsupported key")
 	}
 }
