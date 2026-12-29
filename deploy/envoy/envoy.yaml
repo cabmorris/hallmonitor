@@ -1,0 +1,81 @@
+# Asks Hall Monitor about each request with ext_authz over HTTP, then passes the
+# result to the application in Hallmonitor-* headers.
+static_resources:
+  listeners:
+    - name: http
+      address: { socket_address: { address: 0.0.0.0, port_value: 80 } }
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: http
+                use_remote_address: true
+                # CGI and WSGI servers read Hallmonitor_Status and
+                # Hallmonitor-Status as the same variable.
+                common_http_protocol_options:
+                  headers_with_underscores_action: DROP_HEADER
+                route_config:
+                  virtual_hosts:
+                    - name: app
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: "/" }
+                          route: { cluster: app }
+                http_filters:
+                  # This must come before ext_authz. It removes Hallmonitor-*
+                  # headers that the client sent, which would otherwise get
+                  # through whenever Hall Monitor is down.
+                  - name: envoy.filters.http.header_mutation
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+                      mutations:
+                        request_mutations:
+                          - remove: hallmonitor-status
+                          - remove: hallmonitor-method
+                          - remove: hallmonitor-reason
+                          - remove: hallmonitor-agent-id
+                          - remove: hallmonitor-agent-name
+                          - remove: hallmonitor-agent-operator
+                          - remove: hallmonitor-agent-listed
+                          - append:
+                              header: { key: x-original-content-length, value: "%REQ(content-length)%" }
+                              append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                  - name: envoy.filters.http.ext_authz
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+                      # If Hall Monitor is down, let the request through
+                      # unannotated.
+                      failure_mode_allow: true
+                      # A signature can cover any header, so send them all.
+                      allowed_headers:
+                        patterns:
+                          - safe_regex: { regex: ".*" }
+                      http_service:
+                        server_uri: { uri: http://hallmonitor:8080, cluster: hallmonitor, timeout: 3s }
+                        authorization_response:
+                          allowed_upstream_headers:
+                            patterns:
+                              - prefix: hallmonitor-
+                                ignore_case: true
+                  - name: envoy.filters.http.header_mutation
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+                      mutations:
+                        request_mutations:
+                          - remove: x-original-content-length
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    - name: app
+      type: STRICT_DNS
+      load_assignment:
+        cluster_name: app
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: app, port_value: 8080 } } } }] }]
+    - name: hallmonitor
+      type: STRICT_DNS
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: hallmonitor
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: hallmonitor, port_value: 8080 } } } }] }]

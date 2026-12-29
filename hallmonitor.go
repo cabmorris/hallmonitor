@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/cabmorris/hallmonitor/internal/bridge"
 	"github.com/cabmorris/hallmonitor/internal/canon"
 	"github.com/cabmorris/hallmonitor/internal/directory"
 	"github.com/cabmorris/hallmonitor/internal/jwk"
@@ -125,6 +126,10 @@ type Identifier struct {
 	verifier    *verify.Verifier
 	directory   *directory.Directory
 	trustedHost bool
+}
+
+func init() {
+	bridge.Ready = func(i any) <-chan struct{} { return i.(*Identifier).directory.Ready() }
 }
 
 // New returns an Identifier. Call Close when it is no longer needed.

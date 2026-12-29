@@ -1,0 +1,13 @@
+# Traefik ends TLS and passes requests to Hall Monitor, which passes them to the
+# application.
+http:
+  routers:
+    app:
+      rule: PathPrefix(`/`)
+      entryPoints: [web]
+      service: hallmonitor
+  services:
+    hallmonitor:
+      loadBalancer:
+        servers:
+          - url: http://hallmonitor-proxy:8080

@@ -1,0 +1,9 @@
+*
+!go.mod
+!go.sum
+!*.go
+!cmd
+!internal
+!yearbook
+**/*_test.go
+**/testdata
