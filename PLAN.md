@@ -34,7 +34,8 @@ Hall Monitor is an open-source Go library and sidecar that identifies bots and a
 | Input limits | At most 4 Web Bot Auth signatures per request, 8 KiB per signature header, RSA keys of 2048 to 4096 bits |
 | Unlisted agents | Open mode by default: fetch any agent URL behind the SSRF guard. Registry-only mode is one config switch |
 | Multiple signatures | Every signature evaluated independently. `Agent` is the first verified signature in header order |
-| Authority check | Compare the signed `@authority` against configured hostnames, falling back to `Host`. Never trust `X-Forwarded-Host` unless configured to |
+| Agent URL scheme | `https` only, including agents supplied through `WithStaticKeys`. Any other scheme is `malformed` |
+| Authority check | Compare the signed `@authority` against configured hostnames, falling back to `Host`. `@authority` is rebuilt from the request's host. If hostnames are configured and that host is not one of them, the reason is `authority_mismatch`. Never trust `X-Forwarded-Host` unless configured to |
 | Dependencies | Go standard library and `golang.org/x` only. Support the two most recent Go releases (1.26 and 1.27 as of December 2026) |
 | Versioning | v0.x until the WG draft is near final, then v1.0 |
 | Observability | `log/slog` structured logs. The sidecar writes Prometheus text format directly, without the Prometheus client library |
@@ -93,7 +94,18 @@ Options:
 | `WithCacheFile(path string)` | Off | Snapshot location for warm starts |
 | `WithLogger(l *slog.Logger)` | Discard | Structured logs |
 
-Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_many_signatures`, `bad_signature`, `expired`, `not_yet_valid`, `window_too_long`, `test_key`, `unsupported_alg`, `authority_mismatch`, `key_unavailable`.
+Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_many_signatures`, `bad_signature`, `expired`, `not_yet_valid`, `window_too_long`, `test_key`, `unsupported_alg`, `authority_mismatch`, `key_unavailable`, `missing_parameter`, `unsupported_component`, `alg_mismatch`, `unsupported_key`, `key_expired`, `key_not_yet_valid`.
+
+| Case | Reason |
+|---|---|
+| `created`, `expires` or `keyid` is absent | `missing_parameter` |
+| A label has no `Signature` or `Signature-Agent` member, or a covered component is listed twice | `malformed` |
+| A covered component is one the verifier does not implement | `unsupported_component` |
+| A required component is not covered, or a covered header is absent from the request | `missing_component` |
+| `alg` names HMAC or an unknown algorithm | `unsupported_alg` |
+| `alg` does not match the key's type | `alg_mismatch` |
+| The key's type, curve or RSA size is not accepted | `unsupported_key` |
+| The key is outside its `nbf` / `exp` | `key_not_yet_valid`, `key_expired` |
 
 ## 4. Stable-interface rules
 
@@ -288,7 +300,7 @@ Environment:
 | `BASE_URL` | Public URL. Sets the demo agent's URL and the accepted hostname |
 | `DEMO_AGENT_SEED` | Demo agent key, from Secret Manager |
 
-Local runs: with `BASE_URL=http://localhost:8080`, the demo passes its own keys through `WithStaticKeys`, so no fetch is made and the SSRF guard stays on. The deployed demo does a real directory fetch.
+Local runs: with `BASE_URL=http://localhost:8080`, the demo signs as an `https` agent URL and passes its own keys through `WithStaticKeys`, so no fetch is made and the SSRF guard stays on. The deployed demo does a real directory fetch.
 
 Cloud Run settings, applied by `demo/deploy.sh`:
 
