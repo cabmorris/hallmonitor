@@ -2,3 +2,6 @@
 /bin/
 *.test
 *.out
+*.pem
+/keys.json
+/hallmonitor
