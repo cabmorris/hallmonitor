@@ -1,0 +1,324 @@
+# Hall Monitor: Implementation Plan
+
+Hall Monitor is an open-source Go library and sidecar that identifies bots and agents using Web Bot Auth (HTTP Message Signatures for automated traffic). For each request, it reports whether the request was signed, whether the signature is verified, and which agent sent it. It does not decide whether to allow the request.
+
+## 1. Goals and non-goals
+
+| Goals | Non-goals |
+|---|---|
+| Identify signed bots and agents from an HTTP request | Authorization: allow, deny, rate limiting, or policy |
+| Return a stable, protocol-agnostic result | Detecting bots that do not sign (planned as a future method) |
+| Run fast: p99 under 100µs per check with a warm cache | Replay prevention: nonce stores or enforcement |
+| Drop into Go apps and in front of any stack | Signing on behalf of production agents (the signer exists for testing) |
+| Maintain an open registry of known agents | Redistributing third-party bot directories |
+
+## 2. Decisions
+
+| Area | Decision |
+|---|---|
+| Name | Hall Monitor. Module `github.com/<owner>/hallmonitor`. Take `<owner>` from the git remote |
+| License | Apache-2.0 |
+| Ownership | Personal project, personal GitHub account |
+| Spec | Pin to `draft-ietf-webbotauth-httpsig-protocol-01`. Registry format follows `draft-meunier-webbotauth-registry-04`. Keep the tag check, header parsing and agent-URL rules in one package each, because the working group is still debating them |
+| Scope | Identification only. Never rejects a request |
+| Result statuses | `Unsigned`, `Unverified`, `Verified`. A closed set that never changes |
+| Agent identity | The key directory URL named by `Signature-Agent`, normalized per section 7, exposed as an opaque `Agent.ID` string |
+| Legacy header | Accept the bare-string `Signature-Agent` form as a one-member dictionary. If its URL has no path, expand it to the well-known directory path |
+| Other HTTP signatures | Signatures without `tag="web-bot-auth"` belong to other protocols and are ignored. A request with only those is `Unsigned` |
+| Algorithms | Ed25519, RSA-PSS-SHA512, ECDSA P-256 SHA-256. Reject HMAC |
+| Validity window | Reject signatures valid for longer than 24h (configurable). Allow 60s clock skew |
+| Directory redirects | Never followed |
+| Directory response signatures | Validated when present. Not required for keys fetched directly |
+| Known test keys | Rejected. The draft's test vectors use these keys, so tests disable the check through an unexported switch |
+| Key validity | Honor `nbf` and `exp` on each key |
+| Input limits | At most 4 Web Bot Auth signatures per request, 8 KiB per signature header, RSA keys of 2048 to 4096 bits |
+| Unlisted agents | Open mode by default: fetch any agent URL behind the SSRF guard. Registry-only mode is one config switch |
+| Multiple signatures | Every signature evaluated independently. `Agent` is the first verified signature in header order |
+| Authority check | Compare the signed `@authority` against configured hostnames, falling back to `Host`. Never trust `X-Forwarded-Host` unless configured to |
+| Dependencies | Go standard library and `golang.org/x` only. Support the two most recent Go releases (1.26 and 1.27 as of December 2026) |
+| Versioning | v0.x until the WG draft is near final, then v1.0 |
+| Observability | `log/slog` structured logs. The sidecar writes Prometheus text format directly, without the Prometheus client library |
+| Configuration | Sidecar: flags and `HALLMONITOR_*` environment variables, no config file. Library: functional options |
+
+## 3. Public API
+
+The entire public surface. Everything else lives in `internal/`.
+
+```go
+package hallmonitor
+
+func New(opts ...Option) (*Identifier, error)
+func (i *Identifier) Identify(r *http.Request) Result
+func (i *Identifier) Close() error
+func Middleware(i *Identifier) func(http.Handler) http.Handler
+func FromContext(ctx context.Context) (Result, bool)
+
+type Status int
+
+func (s Status) String() string // "unsigned", "unverified", "verified"
+
+const (
+    Unsigned   Status = iota // no Web Bot Auth signature present
+    Unverified               // signed, but the signature could not be proven
+    Verified                 // signature proven against keys published at the agent's URL
+)
+
+type Result struct {
+    Status Status
+    Agent  *Agent // nil when Unsigned, or when no agent URL could be read
+    Method string // "web-bot-auth". Open set: callers must handle unknown values
+    Reason string // informational. Open set: callers must handle unknown values
+}
+
+type Agent struct {
+    ID       string // stable opaque identifier; currently the canonical Signature-Agent URL
+    Name     string // from the registry, if listed
+    Operator string // from the registry, if listed
+    Listed   bool   // present in the registry
+}
+```
+
+When `Status` is `Unverified`, `Agent` holds a claim, not a proven identity. The docs for `Result` must say so.
+
+Options:
+
+| Option | Default | Purpose |
+|---|---|---|
+| `WithHostnames(names ...string)` | The request's `Host` | Hostnames accepted in the signed authority |
+| `WithTrustForwardedHost()` | Off | Read the authority from `X-Forwarded-Host` |
+| `WithRegistryOnly()` | Off | Verify only agents in the registry |
+| `WithStaticKeys(agentURL string, jwks []byte)` | None | Supply an agent's keys directly. No fetch is made for that agent |
+| `WithMaxValidity(d time.Duration)` | 24h | Longest accepted signature lifetime |
+| `WithFetchTimeout(d time.Duration)` | 1s | Limit on an inline directory fetch |
+| `WithCacheFile(path string)` | Off | Snapshot location for warm starts |
+| `WithLogger(l *slog.Logger)` | Discard | Structured logs |
+
+Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_many_signatures`, `bad_signature`, `expired`, `not_yet_valid`, `window_too_long`, `test_key`, `unsupported_alg`, `authority_mismatch`, `key_unavailable`.
+
+## 4. Stable-interface rules
+
+| Rule | What it protects |
+|---|---|
+| Result fields describe identification, never protocol mechanics | Spec format changes stay internal |
+| The three statuses are permanent. New nuance goes into `Reason` | Caller logic never changes |
+| `Reason` and `Method` are open sets | Adding values breaks nobody |
+| `Agent.ID` is documented as opaque. Parsing it is unsupported | The identifier format can change with the spec |
+| Configuration uses functional options | New settings never break callers |
+| All protocol code lives in `internal/` | Go's compiler blocks outside imports |
+| The verifier can support several draft versions at once | Spec revisions need no caller changes |
+| Proxy header names are fixed and mirror `Result` | Proxy users get the same guarantee as library users |
+| Changes are additive. Per-signature detail, key IDs, covered components and timestamps go to logs and metrics in v0, and may later be added as a field marked unstable | Starting small costs nothing; removing fields would |
+
+## 5. Packages
+
+| Package | Responsibility |
+|---|---|
+| `hallmonitor` (root) | Public API: `Identifier`, `Result`, `Agent`, options, middleware, context helpers |
+| `internal/sfv` | RFC 9651 structured-field parser for `Signature-Agent`, `Signature-Input`, `Signature`. Low allocation |
+| `internal/sigbase` | RFC 9421 signature base construction |
+| `internal/verify` | Algorithm dispatch and checks: window, tag, components, authority, test keys |
+| `internal/jwk` | JWK parsing and RFC 7638 / RFC 8037 thumbprints |
+| `internal/directory` | Key directory fetch, cache, refresh, SSRF guard, directory-signature validation |
+| `internal/yearbook` | Registry loading and lookup: agent URL to name and operator |
+| `internal/canon` | Agent URL canonicalization |
+| `cmd/hallmonitor` | Sidecar binary: reverse proxy, nginx `auth_request` target, Envoy `ext_authz` target |
+| `cmd/hallmonitor-sign` | Signer and test client |
+| `cmd/attendance` | Registry crawler |
+| `yearbook/` (data) | The registry file and its provenance records |
+
+## 6. Key directory fetching and caching
+
+The hot path makes no network calls when keys are cached. Never fetch per request.
+
+| Behavior | Specification |
+|---|---|
+| Startup | Preload directories for every registry entry |
+| Cache key | `(agent URL, keyid)`. Never `keyid` alone |
+| TTL | From `Cache-Control` / `Expires`. Floor 5 minutes, ceiling 24 hours. The floor also applies to `no-store` and `no-cache` |
+| Expired entry | Serve it and trigger a refresh for up to 1 hour past expiry. After that, treat it as a miss |
+| Size limit | 10,000 agent URLs, least recently used evicted first. Registry agents are never evicted |
+| Refresh | Background, with jitter, before expiry. Callers keep receiving cached keys during refresh |
+| Cache miss, known URL with unknown keyid | Refetch, rate-limited to one per agent URL per minute |
+| Cache miss, unknown URL (open mode) | Fetch inline with a 1s timeout. Concurrent misses for the same URL share one fetch |
+| Fetch failure | Keep existing cached keys. With no usable cached key, the result is `Unverified` with `key_unavailable` |
+| Negative cache | At most 5 minutes |
+| Successful fetch that omits a key | Removes that key from the cache |
+| Retry | Bounded exponential backoff with jitter. Honor `Retry-After` |
+| Concurrency | 2 fetches at a time per host, 32 in total. When the limit is reached, return `key_unavailable` without waiting |
+| Warm start | If a cache file is configured, write a snapshot and load it at startup. Leave out directories served with `no-store` |
+
+The 5-minute floor on `no-store` is a deliberate departure from RFC 9111. ChatGPT's directory is served with `no-store` (checked 2026-12-29), and honoring it would mean one fetch per request. Record this in the README. The same check measured fetches of 170 to 440ms, which is why the inline timeout is 1s.
+
+SSRF guard, applied to every fetch:
+- HTTPS only
+- no redirects
+- block private, loopback, link-local and multicast addresses, checked after DNS resolution and at connect time
+- 64 KiB response cap after decoding
+- maximum 32 keys per directory
+- 5s wall-clock timeout for background fetches; 1s for inline fetches
+- require media type `application/http-message-signatures-directory+json` at the well-known path only. The draft sets no media type for other directory URLs
+
+## 7. Verification flow
+
+1. If there is no `Signature-Input` or `Signature`, return `Unsigned`.
+2. Parse `Signature-Input` and `Signature`. Ignore every signature whose `tag` is not `web-bot-auth`. If none remain, return `Unsigned`.
+3. Parse `Signature-Agent`. If it is missing or cannot be parsed, return `Unverified` with `malformed`.
+4. For each remaining signature label, cheapest checks first:
+   - Check `created`, `expires`, the window limit and clock skew.
+   - Check required components: `@authority` or `@target-uri`, plus `signature-agent` (with the label's `key` parameter in dictionary form, without it in legacy form).
+   - Check the authority against configured hostnames.
+   - Resolve the key by `(agent URL, keyid)`. Reject known test keys and keys outside `nbf` / `exp`.
+   - Build the signature base and verify it.
+5. Choose the primary agent: the first verified signature in header order. If none verified, use the first signature and its reason.
+6. Attach registry metadata: name, operator, listed.
+7. Return the `Result`. Log per-signature detail at debug level.
+
+If the signature headers themselves cannot be parsed, no tag can be read. Return `Unverified` with `malformed` only when the raw `Signature-Input` contains `web-bot-auth` or a `Signature-Agent` header is present. Otherwise return `Unsigned`.
+
+Agent URL rules:
+
+| Input | Directory fetched | `Agent.ID` |
+|---|---|---|
+| Dictionary form | The URL as sent. Draft -01 makes every value a direct key-set URL | The URL, normalized, without its query |
+| Legacy form with a path | The URL as sent | Same as above |
+| Legacy form without a path | The URL plus `/.well-known/http-message-signatures-directory` | The expanded URL |
+
+- Normalize per RFC 3986 sections 6.2.2 and 6.2.3. Compare byte for byte.
+- The path is part of the identity. Two paths on one host are two agents.
+- The query is sent in the fetch and is part of the cache key, but not part of `Agent.ID`.
+
+## 8. Sidecar (`cmd/hallmonitor`)
+
+- Modes: reverse proxy, nginx `auth_request` endpoint, Envoy `ext_authz` endpoint over HTTP (the gRPC version would need a third-party dependency).
+- In the nginx and Envoy modes, rebuild the original method, host and URI from headers the proxy sets. Read those headers only in those modes.
+- Strip any inbound `Hallmonitor-*` headers before setting its own.
+- Headers set for the upstream: `Hallmonitor-Status`, `Hallmonitor-Method`, `Hallmonitor-Reason`, `Hallmonitor-Agent-Id`, `Hallmonitor-Agent-Name`, `Hallmonitor-Agent-Operator`, `Hallmonitor-Agent-Listed`.
+- Always passes the request through. Never returns 4xx because of a signature.
+- Endpoints: `/healthz`, `/readyz` (ready once the registry is preloaded), `/metrics`.
+- Ship a static binary, a Docker image, and integration guides for nginx, Envoy, Caddy, Traefik and CloudFront.
+
+## 9. Registry (`yearbook`) and crawler (`attendance`)
+
+Every entry contains only data Hall Monitor fetched from the agent's own domain. Third-party lists are places to look, never data to copy. Cloudflare Radar data is CC BY-NC 4.0 and must not be used.
+
+| Source | Method |
+|---|---|
+| Operator documentation | Hand-curated seed. Each entry cites the operator's public document |
+| Probing | `attendance` requests `/.well-known/http-message-signatures-directory` on a list of candidate operator domains. Candidate domains may come from permissively licensed lists such as ai.robots.txt (MIT) |
+| PR submissions | CI fetches the directory and requires a valid signed directory response proving control of the URL |
+| Passive discovery | Deployments log observed `Signature-Agent` URLs locally. Sharing back is opt-in only and off by default |
+
+Entry fields:
+- canonical URL
+- name and operator
+- source (`operator-doc`, `probe`, `submission`, `observed`)
+- evidence link
+- first seen and last successful fetch
+- current key thumbprints
+- append-only key history
+
+Format: the registry-draft URL list for interoperability, plus a JSON sidecar file for metadata. Signed snapshots come in a later phase.
+
+## 10. Acceptance criteria
+
+| Criterion | Target |
+|---|---|
+| Conformance | Passes all test vectors in the pinned draft (appendix E: RSA-PSS and Ed25519, dictionary and legacy forms, signed directory). Tests set the clock to each vector's validity window |
+| Interoperability | Verifies requests signed by Cloudflare's `web-bot-auth` TypeScript library. Signed samples are saved in `testdata/` so CI needs no Node.js. The Rust library is optional |
+| Latency | p99 under 100µs per `Identify` call with an Ed25519 key and a warm cache, measured on a dedicated machine. CI runs the benchmark and reports it without failing the build, because shared runners are noisy |
+| Allocations | Zero allocations in `internal/sfv` on the common path |
+| Fuzzing | A `go test -fuzz` target for every parser, run in CI |
+| Security | SSRF guard tests for every blocked address class; inbound-header stripping test |
+| Coverage | Every reason code has a test that produces it |
+| CI | Every push runs `go vet`, `staticcheck`, `go test -race ./...` and `govulncheck ./...`. All must pass |
+
+## 11. Build order
+
+| Milestone | Contents | Done when |
+|---|---|---|
+| M1: Parse | `internal/sfv`, `internal/canon` | Fuzz targets pass; zero-allocation benchmark passes |
+| M2: Verify | `internal/sigbase`, `internal/verify`, `internal/jwk` with static keys | Draft test vectors pass. **Stop for review** |
+| M3: Signer | `cmd/hallmonitor-sign` | Round-trip tests pass; Cloudflare interop tests pass |
+| M4: Directory | `internal/directory`: fetch, cache, refresh, SSRF guard | Caching and SSRF tests pass |
+| M5: Public API | Root package, middleware, context helpers | API documented; latency benchmark passes. **Stop for review** |
+| M6: Sidecar | `cmd/hallmonitor`, Docker image, integration guides | Header-stripping test passes; nginx and Envoy examples run |
+| M7: Registry | `yearbook` data, `internal/yearbook`, `cmd/attendance` | Seed list published with provenance; crawler probes and records |
+| M8: Release | README, examples, `SECURITY.md`, `CONTRIBUTING.md` (including how operators add an agent), pull request to `main` | CI passes. **Stop**: the owner merges and tags v0.1.0 |
+| M9: Demo | `demo/` module, Dockerfile, Cloud Run deploy | `demo/deploy.sh` finishes and its checks pass |
+
+M9 starts after the v0.1.0 tag, because the demo installs the published library.
+
+## 12. Demo site
+
+A small web page, hosted on Google Cloud Run, that shows Hall Monitor identifying requests. It is a separate Go module, so nothing in it affects the library.
+
+| Rule | Detail |
+|---|---|
+| Location | `demo/` with its own `go.mod`. Its dependencies never enter the library module |
+| API use | Imports only the public `hallmonitor` package. Go permits `demo/` to import `internal/` because the paths share a prefix, so CI must check for it |
+| Library version | Requires a published version. No `replace` line on `main`, because Cloud Run uploads only the `demo/` folder |
+| Stack | One Go binary. HTML, CSS and JS embedded with `go:embed`. No npm, no frontend framework |
+| CI | Its own job, path-filtered to `demo/**`. A demo failure never blocks library CI |
+| Storage | The app stores nothing and logs no requests. Cloud Run keeps its own request logs, including IP addresses, and the page says so |
+
+What the page shows:
+
+| Panel | Endpoint | Behavior | Expected result |
+|---|---|---|---|
+| Your request | `GET /identify` | Identifies the caller's own request | `unsigned` in a browser |
+| Signed request | `POST /demo/signed` | The server signs a request with the demo agent key and sends it to its own `/identify` | `verified`, agent = the demo agent |
+| Tampered request | `POST /demo/tampered` | Same, but the signature covers an `X-Demo-Note` header whose value changes after signing | `unverified`, reason `bad_signature` |
+| Try it yourself | `GET /identify` | Copy-paste `hallmonitor-sign` and curl commands | Whatever the caller sends |
+| Known agents | None | Lists the `yearbook` entries from a copy embedded at build time | Registry contents |
+
+Each endpoint returns the result as JSON: `{"status","method","reason","agent":{"id","name","operator","listed"}}`. Each panel shows that JSON and the `Hallmonitor-*` headers the sidecar would set.
+
+`/identify` never rejects a request. The two `/demo/` endpoints and `/health` are the only other routes besides the page and the key directory. Do not name a route `/healthz`: Cloud Run reserves some paths ending in `z`.
+
+The demo agent:
+- Loads its Ed25519 key from `DEMO_AGENT_SEED`, a base64 32-byte seed. The server refuses to start without it when `BASE_URL` is HTTPS.
+- Serves its directory at `/.well-known/http-message-signatures-directory`, with a directory signature and `Cache-Control: max-age=3600`.
+- Signs with a small signer inside `demo/`. It shares no code with the library, so it also checks the verifier independently.
+
+Environment:
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | Listen port. Set by Cloud Run |
+| `BASE_URL` | Public URL. Sets the demo agent's URL and the accepted hostname |
+| `DEMO_AGENT_SEED` | Demo agent key, from Secret Manager |
+
+Local runs: with `BASE_URL=http://localhost:8080`, the demo passes its own keys through `WithStaticKeys`, so no fetch is made and the SSRF guard stays on. The deployed demo does a real directory fetch.
+
+Cloud Run settings, applied by `demo/deploy.sh`:
+
+| Setting | Value | Reason |
+|---|---|---|
+| Minimum instances | 0 | No cost when idle |
+| Maximum instances | 1 | Limits cost and abuse |
+| Concurrency | 80 | The demo calls itself, so an instance must handle more than one request at a time |
+| Runtime service account | Dedicated, with access to one secret only | The demo fetches URLs that strangers supply |
+| Build | `demo/Dockerfile`: multi-stage, static binary, distroless non-root image | Small image, fast start |
+
+## 13. Deferred
+
+- Signed registry snapshots and their hosting
+- Automatic demo deploys from CI
+- Detection of unsigned bots (a future `Method`; working codename `waldo`)
+- Shared cache (Redis) for fleets
+- Exposing per-signature detail in the public API
+- Platform-versus-agent roles if the spec formalizes them (would be an added `Platform *Agent` field)
+
+## 14. Before announcing
+
+- [ ] Check https://datatracker.ietf.org/ipr/ for patent disclosures that name the Web Bot Auth drafts
+- [ ] Check whether a newer draft than -01 has been published
+- [ ] Review the signature verification and SSRF guard code by hand
+- [ ] Run the benchmarks on a dedicated machine
+
+## References
+
+- Protocol: https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/
+- Registry: https://datatracker.ietf.org/doc/draft-meunier-webbotauth-registry/
+- RFC 9421 (HTTP Message Signatures), RFC 9651 (Structured Fields), RFC 7517 (JWK), RFC 7638 (JWK Thumbprint), RFC 8037 (OKP keys), RFC 9111 (HTTP Caching)
+- Cloudflare reference implementations: https://github.com/cloudflare/web-bot-auth

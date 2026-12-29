@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(go *)", "Bash(gofmt *)", "Bash(staticcheck *)", "Bash(govulncheck *)",
+      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
+      "Bash(git add *)", "Bash(git commit *)", "Bash(git push origin build)",
+      "Bash(gh run *)"
+    ],
+    "ask": ["Bash(gh pr *)"],
+    "deny": ["Bash(git tag *)", "Bash(git push --force *)", "Bash(gh pr merge *)", "Bash(gh release *)"]
+  }
+}
