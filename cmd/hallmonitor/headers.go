@@ -8,7 +8,9 @@ import (
 	"github.com/cabmorris/hallmonitor"
 )
 
-// The headers mirror hallmonitor.Result. Their names are fixed.
+// The headers mirror hallmonitor.Result. Their names are fixed. The agent
+// headers describe a proven agent only. An unproven one has a single header with
+// a different name, so that an application cannot confuse the two.
 const (
 	headerPrefix   = "Hallmonitor-"
 	headerStatus   = "Hallmonitor-Status"
@@ -18,6 +20,7 @@ const (
 	headerName     = "Hallmonitor-Agent-Name"
 	headerOperator = "Hallmonitor-Agent-Operator"
 	headerListed   = "Hallmonitor-Agent-Listed"
+	headerClaimed  = "Hallmonitor-Claimed-Agent-Id"
 )
 
 // stripHeaders removes every Hallmonitor-* header a client sent. It also
@@ -37,10 +40,13 @@ func stripHeaders(h http.Header) {
 // all of the client's, and not only the ones that have a value.
 func setHeaders(h http.Header, res hallmonitor.Result) {
 	var agent hallmonitor.Agent
-	listed := ""
+	listed, claimed := "", ""
 	if res.Agent != nil {
 		agent = *res.Agent
 		listed = strconv.FormatBool(agent.Listed)
+	}
+	if res.Claimed != nil {
+		claimed = res.Claimed.ID
 	}
 	h.Set(headerStatus, res.Status.String())
 	h.Set(headerMethod, res.Method)
@@ -49,4 +55,5 @@ func setHeaders(h http.Header, res hallmonitor.Result) {
 	h.Set(headerName, agent.Name)
 	h.Set(headerOperator, agent.Operator)
 	h.Set(headerListed, listed)
+	h.Set(headerClaimed, claimed)
 }

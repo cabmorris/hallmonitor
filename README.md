@@ -27,27 +27,30 @@ go get github.com/cabmorris/hallmonitor
 ```
 
 ```go
-id, err := hallmonitor.New(hallmonitor.WithHostnames("example.com"))
+monitor, err := hallmonitor.New(hallmonitor.WithHostnames("example.com"))
 if err != nil {
 	log.Fatal(err)
 }
-defer id.Close()
+defer monitor.Close()
 
 handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	res, _ := hallmonitor.FromContext(r.Context())
-	if res.Status == hallmonitor.Verified {
-		log.Printf("signed by %s (%s)", res.Agent.ID, res.Agent.Name)
+	if res.Agent != nil { // set only when the sender is proven
+		log.Printf("sent by %s (%s)", res.Agent.ID, res.Agent.Name)
 	}
 	// Serve the request.
 })
-http.ListenAndServe(":8080", hallmonitor.Middleware(id)(handler))
+http.ListenAndServe(":8080", hallmonitor.Middleware(monitor)(handler))
 ```
 
-Without the middleware, call `id.Identify(r)`. It needs Go 1.26 or later.
+Without the middleware, call `monitor.Identify(r)`. It needs Go 1.26 or later.
+
+`New` needs `WithHostnames` or `WithAnyHostname`. The other options are optional.
 
 | Option | Effect |
 |---|---|
-| `WithHostnames` | Accept signatures made for these hosts only. Recommended |
+| `WithHostnames` | The hosts that you serve. Signatures made for other hosts are not accepted |
+| `WithAnyHostname` | Accept signatures for any host. Safe only if something in front rejects requests for hosts that you do not serve |
 | `WithTrustForwardedHost` | Read the host from `X-Forwarded-Host`. Use only behind a proxy that sets it |
 | `WithRegistryOnly` | Verify only agents in the registry |
 | `WithStaticKeys` | Supply an agent's keys, so they are never fetched |
@@ -88,16 +91,51 @@ go run ./cmd/hallmonitor-sign send -key key.pem -agent https://agent.example/key
 ```
 
 The replies are `{"status":"unsigned"}` and
-`{"agent":"https://agent.example/keys","listed":false,"status":"verified"}`.
+`{"status":"verified","agent":{"id":"https://agent.example/keys","listed":false},"method":"web-bot-auth"}`.
 
 `hallmonitor-sign` is for testing. Do not use it to sign for a production agent.
 
 ## Read the result
 
-- **`Agent.ID` is an opaque string.** Compare it, store it and log it, but do not parse it.
-- **On `Unverified`, `Agent` is a claim.** Anyone can name any agent.
+- **`Agent` is set only when the request is `Verified`.** It is who sent the request.
+- **`Claimed` is set only when the request is `Unverified`.** It is who the request says it is from. Anyone can name any agent, so use it only in logs and metrics.
 - **`Reason` says why a request is `Unverified`.** Use it in logs and metrics. The Go documentation lists the values, and more can be added.
-- **`Agent.Listed` says that the agent is in the registry.** It does not depend on the status.
+- **`Agent.Listed` says that the agent is in the registry.** It does not recommend the agent.
+
+### Recognize an agent
+
+Compare `Agent.ID` with the agent's `url` in
+[`yearbook/agents.json`](yearbook/agents.json). For example:
+
+| Agent | ID |
+|---|---|
+| ChatGPT Agent | `https://chatgpt.com/.well-known/http-message-signatures-directory` |
+| Google-Agent | `https://agent.bot.goog/.well-known/http-message-signatures-directory` |
+
+```go
+const chatGPT = "https://chatgpt.com/.well-known/http-message-signatures-directory"
+
+if res.Agent != nil && res.Agent.ID == chatGPT {
+	// ChatGPT sent this request.
+}
+```
+
+- Compare the whole ID, and do not parse it.
+- The same agent URL gives the same ID in every version, so you can store it.
+- An agent that moves its keys to another URL gets a new ID.
+- Do not compare `Agent.Name`. A name is a label and can change.
+
+### Test your handlers
+
+`NewContext` gives a handler any `Result`, without keys or signatures:
+
+```go
+ctx := hallmonitor.NewContext(r.Context(), hallmonitor.Result{
+	Status: hallmonitor.Verified,
+	Agent:  &hallmonitor.Agent{ID: chatGPT},
+})
+handler.ServeHTTP(w, r.WithContext(ctx))
+```
 
 ## How keys are fetched
 

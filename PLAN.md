@@ -35,7 +35,7 @@ Hall Monitor is an open-source Go library and sidecar that identifies bots and a
 | Unlisted agents | Open mode by default: fetch any agent URL behind the SSRF guard. Registry-only mode is one config switch |
 | Multiple signatures | Every signature evaluated independently. `Agent` is the first verified signature in header order |
 | Agent URL scheme | `https` only, including agents supplied through `WithStaticKeys`. Any other scheme is `malformed` |
-| Authority check | Compare the signed `@authority` against configured hostnames, falling back to `Host`. `@authority` is rebuilt from the request's host. If hostnames are configured and that host is not one of them, the reason is `authority_mismatch`. Never trust `X-Forwarded-Host` unless configured to |
+| Authority check | Compare the signed `@authority` against configured hostnames. The caller must configure them or accept any host explicitly, because a site that an agent visits can replay its request elsewhere with the original `Host`. `@authority` is rebuilt from the request's host. If that host is not one of the configured hostnames, the reason is `authority_mismatch`. Never trust `X-Forwarded-Host` unless configured to |
 | Request scheme | `https` when the request arrived over TLS. Otherwise a proxy may have ended TLS, so a signature that covers the scheme is checked as `https` first and then as `http` |
 | Dependencies | Go standard library and `golang.org/x` only. Support the two most recent Go releases (1.26 and 1.27 as of December 2026) |
 | Versioning | v0.x until the WG draft is near final, then v1.0 |
@@ -49,15 +49,18 @@ The entire public surface. Everything else lives in `internal/`.
 ```go
 package hallmonitor
 
-func New(opts ...Option) (*Identifier, error)
-func (i *Identifier) Identify(r *http.Request) Result
-func (i *Identifier) Close() error
-func Middleware(i *Identifier) func(http.Handler) http.Handler
+func New(opts ...Option) (*Monitor, error)
+func (m *Monitor) Identify(r *http.Request) Result
+func (m *Monitor) Close() error
+func Middleware(m *Monitor) func(http.Handler) http.Handler
+func NewContext(ctx context.Context, res Result) context.Context
 func FromContext(ctx context.Context) (Result, bool)
 
 type Status int
 
 func (s Status) String() string // "unsigned", "unverified", "verified"
+func (s Status) MarshalText() ([]byte, error)
+func (s *Status) UnmarshalText(text []byte) error
 
 const (
     Unsigned   Status = iota // no Web Bot Auth signature present
@@ -66,27 +69,29 @@ const (
 )
 
 type Result struct {
-    Status Status
-    Agent  *Agent // nil when Unsigned, or when no agent URL could be read
-    Method string // "web-bot-auth". Open set: callers must handle unknown values
-    Reason string // informational. Open set: callers must handle unknown values
+    Status  Status
+    Agent   *Agent // who sent the request. Set only when Verified
+    Claimed *Agent // who the request says sent it. Set only when Unverified, if an agent URL could be read
+    Method  string // "web-bot-auth". Open set: callers must handle unknown values
+    Reason  string // informational. Open set: callers must handle unknown values
 }
 
 type Agent struct {
-    ID       string // stable opaque identifier; currently the canonical Signature-Agent URL
+    ID       string // opaque. The same agent URL gives the same ID in every version
     Name     string // from the registry, if listed
     Operator string // from the registry, if listed
     Listed   bool   // present in the registry
 }
 ```
 
-When `Status` is `Unverified`, `Agent` holds a claim, not a proven identity. The docs for `Result` must say so.
+A claim never appears in `Agent`, so code that reads only `Agent` cannot be fooled by a forged request. In JSON, a `Result` has the keys `status`, `agent`, `claimed`, `method` and `reason`, and leaves out the ones without a value.
 
 Options:
 
 | Option | Default | Purpose |
 |---|---|---|
-| `WithHostnames(names ...string)` | The request's `Host` | Hostnames accepted in the signed authority |
+| `WithHostnames(names ...string)` | None: `New` fails without this or `WithAnyHostname` | Hostnames accepted in the signed authority |
+| `WithAnyHostname()` | Off | Accept any hostname. Cannot be combined with `WithHostnames` |
 | `WithTrustForwardedHost()` | Off | Read the authority from `X-Forwarded-Host` |
 | `WithRegistryOnly()` | Off | Verify only agents in the registry |
 | `WithStaticKeys(agentURL string, jwks []byte)` | None | Supply an agent's keys directly. No fetch is made for that agent |
@@ -120,13 +125,13 @@ Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_ma
 | All protocol code lives in `internal/` | Go's compiler blocks outside imports |
 | The verifier can support several draft versions at once | Spec revisions need no caller changes |
 | Proxy header names are fixed and mirror `Result` | Proxy users get the same guarantee as library users |
-| Changes are additive. Per-signature detail, key IDs, covered components and timestamps go to logs and metrics in v0, and may later be added as a field marked unstable | Starting small costs nothing; removing fields would |
+| Changes are additive once people use the library in production. Per-signature detail, key IDs, covered components and timestamps go to logs and metrics in v0, and may later be added as a field marked unstable | Starting small costs nothing; removing fields would |
 
 ## 5. Packages
 
 | Package | Responsibility |
 |---|---|
-| `hallmonitor` (root) | Public API: `Identifier`, `Result`, `Agent`, options, middleware, context helpers |
+| `hallmonitor` (root) | Public API: `Monitor`, `Result`, `Agent`, options, middleware, context helpers |
 | `internal/sfv` | RFC 9651 structured-field parser for `Signature-Agent`, `Signature-Input`, `Signature`. Low allocation |
 | `internal/sigbase` | RFC 9421 signature base construction |
 | `internal/verify` | Algorithm dispatch and checks: window, tag, components, authority, test keys |
@@ -206,7 +211,8 @@ Agent URL rules:
 - Modes: reverse proxy, nginx `auth_request` endpoint, Envoy `ext_authz` endpoint over HTTP (the gRPC version would need a third-party dependency).
 - In the nginx and Envoy modes, rebuild the original method, host and URI from headers the proxy sets. Read those headers only in those modes.
 - Strip any inbound `Hallmonitor-*` headers before setting its own.
-- Headers set for the upstream: `Hallmonitor-Status`, `Hallmonitor-Method`, `Hallmonitor-Reason`, `Hallmonitor-Agent-Id`, `Hallmonitor-Agent-Name`, `Hallmonitor-Agent-Operator`, `Hallmonitor-Agent-Listed`.
+- Headers set for the upstream: `Hallmonitor-Status`, `Hallmonitor-Method`, `Hallmonitor-Reason`, `Hallmonitor-Agent-Id`, `Hallmonitor-Agent-Name`, `Hallmonitor-Agent-Operator`, `Hallmonitor-Agent-Listed`, `Hallmonitor-Claimed-Agent-Id`. The `Hallmonitor-Agent-*` headers have a value only when the status is `verified`.
+- `-hostnames` is required. `*` accepts any host.
 - Always passes the request through. Never returns 4xx because of a signature.
 - Endpoints: `/healthz`, `/readyz` (ready once the registry is preloaded), `/metrics`.
 - Ship a static binary, a Docker image, and integration guides for nginx, Envoy, Caddy, Traefik and CloudFront.

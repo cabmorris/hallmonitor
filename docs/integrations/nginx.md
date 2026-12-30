@@ -15,7 +15,7 @@ packages include it. Check with `nginx -V`.
 
 | Lines | Why |
 |---|---|
-| All seven `proxy_set_header Hallmonitor-*` | Each one also replaces a header that the client sent |
+| All eight `proxy_set_header Hallmonitor-*` | Each one also replaces a header that the client sent |
 | The five `X-Original-*` headers | The sidecar rebuilds the signed request from them |
 | `Host $http_host` | `$host` drops the port, which a signature can cover |
 | `error_page ... =200` | Requests still pass when the sidecar is down, without the headers |

@@ -11,11 +11,13 @@ import (
 	"github.com/cabmorris/hallmonitor/internal/verify"
 )
 
-// Option configures an Identifier. New reports options with invalid values.
+// Option configures a Monitor. New reports options with invalid values.
 type Option func(*config)
 
 type config struct {
 	hostnames          []string
+	hostnamesGiven     bool
+	anyHostname        bool
 	trustForwardedHost bool
 	registryOnly       bool
 	static             verify.StaticKeys
@@ -30,15 +32,18 @@ func (c *config) fail(format string, args ...any) {
 	c.errs = append(c.errs, fmt.Errorf("hallmonitor: "+format, args...))
 }
 
-// WithHostnames sets the hosts that signatures may be made for. A signed
-// request for any other host is Unverified with reason authority_mismatch. A
-// name without a port accepts every port. Wildcards are not supported.
+// WithHostnames sets the hosts that you serve. A signed request for any other
+// host is Unverified with reason authority_mismatch. A name without a port
+// accepts every port. Wildcards are not supported.
 //
-// By default the request's own Host is accepted, whatever it is. Setting the
-// hostnames is safer: it stops a signature made for another site from being
-// replayed here with that site's Host.
+// This stops replays from other sites. A site that an agent visits receives a
+// signed request, and can send it on to you with its own Host.
 func WithHostnames(names ...string) Option {
 	return func(c *config) {
+		c.hostnamesGiven = true
+		if len(names) == 0 {
+			c.fail("WithHostnames needs at least one hostname")
+		}
 		for _, n := range names {
 			if n == "" || strings.ContainsAny(n, "/*@, ") {
 				c.fail("invalid hostname %q: want a host with an optional port", n)
@@ -49,10 +54,17 @@ func WithHostnames(names ...string) Option {
 	}
 }
 
+// WithAnyHostname accepts signed requests for any host, instead of a list from
+// WithHostnames. Use it only if something in front of this server rejects
+// requests for hosts that you do not serve. Otherwise any site that an agent
+// visits can replay the agent's signed request here, and it is Verified.
+func WithAnyHostname() Option {
+	return func(c *config) { c.anyHostname = true }
+}
+
 // WithTrustForwardedHost reads the request's host from X-Forwarded-Host when
 // that header is present, using its last value. Use it only behind a proxy that
-// sets the header on every request, because otherwise clients can. Combine it
-// with WithHostnames.
+// sets the header on every request, because otherwise clients can.
 func WithTrustForwardedHost() Option {
 	return func(c *config) { c.trustForwardedHost = true }
 }

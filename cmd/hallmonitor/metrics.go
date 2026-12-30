@@ -33,10 +33,10 @@ func newMetrics() *metrics {
 	return &metrics{buckets: make([]atomic.Uint64, len(bounds)+1)}
 }
 
-// identify runs id on r and records the outcome.
-func (m *metrics) identify(id *hallmonitor.Identifier, r *http.Request) hallmonitor.Result {
+// identify runs monitor on r and records the outcome.
+func (m *metrics) identify(monitor *hallmonitor.Monitor, r *http.Request) hallmonitor.Result {
 	start := time.Now()
-	res := id.Identify(r)
+	res := monitor.Identify(r)
 	took := time.Since(start)
 	m.nanos.Add(uint64(took))
 	m.buckets[sort.SearchFloat64s(bounds, took.Seconds())].Add(1)

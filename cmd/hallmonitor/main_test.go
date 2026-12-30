@@ -71,14 +71,14 @@ func (s signer) sign(h http.Header, components ...string) {
 	h.Set("Signature", "s=:"+base64.StdEncoding.EncodeToString(ed25519.Sign(s.private, []byte(base.String())))+":")
 }
 
-func newIdentifier(t *testing.T, s signer) *hallmonitor.Identifier {
+func newMonitor(t *testing.T, s signer) *hallmonitor.Monitor {
 	t.Helper()
-	id, err := hallmonitor.New(hallmonitor.WithStaticKeys(testAgent, s.jwks))
+	monitor, err := hallmonitor.New(hallmonitor.WithAnyHostname(), hallmonitor.WithStaticKeys(testAgent, s.jwks))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { id.Close() })
-	return id
+	t.Cleanup(func() { monitor.Close() })
+	return monitor
 }
 
 // upstream records the last request it received.
@@ -110,7 +110,7 @@ func proxyTo(t *testing.T, target string, s signer) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(newProxy(newIdentifier(t, s), u, newMetrics(), discard))
+	srv := httptest.NewServer(newProxy(newMonitor(t, s), u, newMetrics(), discard))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -134,13 +134,18 @@ func newRequest(t *testing.T, method, target string, body io.Reader) *http.Reque
 	return r
 }
 
-// want checks the seven result headers. An empty value must still be present.
+// want checks the eight result headers. An empty value must still be present.
+// agent is the proven agent if status is verified, and otherwise the claimed one.
 func want(t *testing.T, h http.Header, status, method, reason, agent, listed string) {
 	t.Helper()
+	claimed := ""
+	if status != "verified" {
+		agent, claimed = "", agent
+	}
 	for name, value := range map[string]string{
 		"Hallmonitor-Status": status, "Hallmonitor-Method": method, "Hallmonitor-Reason": reason,
 		"Hallmonitor-Agent-Id": agent, "Hallmonitor-Agent-Listed": listed,
-		"Hallmonitor-Agent-Name": "", "Hallmonitor-Agent-Operator": "",
+		"Hallmonitor-Agent-Name": "", "Hallmonitor-Agent-Operator": "", "Hallmonitor-Claimed-Agent-Id": claimed,
 	} {
 		if got := h.Values(name); len(got) != 1 || got[0] != value {
 			t.Errorf("%s: got %q, want %q", name, got, value)
@@ -162,7 +167,7 @@ func TestInboundHeadersAreStripped(t *testing.T) {
 	}
 	for name, r := range map[string]*http.Request{
 		"canonical": forge("Hallmonitor-Status", "Hallmonitor-Method", "Hallmonitor-Reason", "Hallmonitor-Agent-Id",
-			"Hallmonitor-Agent-Name", "Hallmonitor-Agent-Operator", "Hallmonitor-Agent-Listed"),
+			"Hallmonitor-Agent-Name", "Hallmonitor-Agent-Operator", "Hallmonitor-Agent-Listed", "Hallmonitor-Claimed-Agent-Id"),
 		"other case":        forge("hallmonitor-status", "HALLMONITOR-AGENT-ID"),
 		"underscores":       forge("Hallmonitor_Status", "hallmonitor_agent_id", "Hallmonitor-Agent_Name"),
 		"undefined name":    forge("Hallmonitor-Future"),
@@ -223,7 +228,7 @@ func TestProxyAnnotatesAndPassesThrough(t *testing.T) {
 	}
 
 	send(func(r *http.Request) { s.sign(r.Header, "@authority", "other.example") })
-	want(t, up.last.Header, "unverified", "web-bot-auth", "bad_signature", testAgent, "false")
+	want(t, up.last.Header, "unverified", "web-bot-auth", "bad_signature", testAgent, "")
 
 	send(func(r *http.Request) { s.sign(r.Header, covered...); r.Header.Set("Signature", "junk(") })
 	want(t, up.last.Header, "unverified", "web-bot-auth", "malformed", "", "")
@@ -285,7 +290,7 @@ func TestStreamingIsNotDelayed(t *testing.T) {
 
 func check(t *testing.T, s signer, original func(*http.Request) (*http.Request, bool), log *slog.Logger, r *http.Request) http.Header {
 	t.Helper()
-	c := &checker{id: newIdentifier(t, s), metrics: newMetrics(), log: log, original: original}
+	c := &checker{monitor: newMonitor(t, s), metrics: newMetrics(), log: log, original: original}
 	w := httptest.NewRecorder()
 	c.ServeHTTP(w, r)
 	if w.Code != http.StatusOK || w.Body.Len() != 0 {
@@ -313,12 +318,12 @@ func TestNginxMode(t *testing.T) {
 
 	r := sub()
 	r.Header.Set("X-Original-URI", "/other")
-	want(t, check(t, s, fromNginx, discard, r), "unverified", "web-bot-auth", "bad_signature", testAgent, "false")
+	want(t, check(t, s, fromNginx, discard, r), "unverified", "web-bot-auth", "bad_signature", testAgent, "")
 
 	r = sub()
 	r.Header.Del("X-Original-Host")
 	var buf bytes.Buffer
-	want(t, check(t, s, fromNginx, slog.New(slog.NewTextHandler(&buf, nil)), r), "unverified", "web-bot-auth", "bad_signature", testAgent, "false")
+	want(t, check(t, s, fromNginx, slog.New(slog.NewTextHandler(&buf, nil)), r), "unverified", "web-bot-auth", "bad_signature", testAgent, "")
 	if !strings.Contains(buf.String(), "check its configuration") {
 		t.Errorf("a bad configuration was not logged: %q", buf.String())
 	}
@@ -335,7 +340,7 @@ func TestEnvoyMode(t *testing.T) {
 	r.Header.Set("X-Forwarded-Proto", "https")
 	want(t, check(t, s, fromEnvoy, discard, r), "verified", "web-bot-auth", "", testAgent, "false")
 	r.Host = "other.example"
-	want(t, check(t, s, fromEnvoy, discard, r), "unverified", "web-bot-auth", "bad_signature", testAgent, "false")
+	want(t, check(t, s, fromEnvoy, discard, r), "unverified", "web-bot-auth", "bad_signature", testAgent, "")
 }
 
 // In proxy mode a client can send the X-Original-* headers, so they must have
@@ -347,7 +352,7 @@ func TestProxyIgnoresOriginalHeaders(t *testing.T) {
 	s.sign(r.Header, "@authority", "site.example")
 	r.Header.Set("X-Original-Host", "site.example")
 	do(t, r)
-	want(t, up.last.Header, "unverified", "web-bot-auth", "bad_signature", testAgent, "false")
+	want(t, up.last.Header, "unverified", "web-bot-auth", "bad_signature", testAgent, "")
 }
 
 func env(vars map[string]string) func(string) (string, bool) {
@@ -369,11 +374,21 @@ func TestParse(t *testing.T) {
 	if s.listen != ":1" || s.adminListen != ":9090" || s.upstream.Host != "up.example" || s.logLevel != slog.LevelDebug {
 		t.Errorf("got %+v", s)
 	}
-	id, err := hallmonitor.New(s.options...)
+	monitor, err := hallmonitor.New(s.options...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id.Close()
+	monitor.Close()
+	if _, err := parse([]string{"-mode", "nginx"}, env(nil), io.Discard); err == nil || !strings.Contains(err.Error(), "-hostnames is required") {
+		t.Errorf("no hostnames: got %v", err)
+	}
+	if s, err = parse([]string{"-mode", "nginx", "-hostnames", "*"}, env(nil), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if monitor, err = hallmonitor.New(s.options...); err != nil {
+		t.Fatal(err)
+	}
+	monitor.Close()
 
 	for name, tt := range map[string]struct {
 		args []string
@@ -390,8 +405,10 @@ func TestParse(t *testing.T) {
 		"static keys":            {args: []string{"-mode", "nginx", "-static-keys", "https://a.example"}},
 		"missing key file":       {args: []string{"-mode", "nginx", "-static-keys", "https://a.example=/no/such/file"}},
 	} {
-		if _, err := parse(tt.args, env(tt.env), io.Discard); err == nil {
-			t.Errorf("%s: no error", name)
+		// Hostnames are set, so that each case fails for its own reason.
+		args := append([]string{"-hostnames", "*"}, tt.args...)
+		if _, err := parse(args, env(tt.env), io.Discard); err == nil || strings.Contains(err.Error(), "hostnames") {
+			t.Errorf("%s: got %v", name, err)
 		}
 	}
 }
@@ -412,7 +429,7 @@ func TestRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, []string{"-upstream", up.URL, "-listen", listen, "-admin-listen", admin}, env(nil), io.Discard)
+		done <- run(ctx, []string{"-hostnames", "*", "-upstream", up.URL, "-listen", listen, "-admin-listen", admin}, env(nil), io.Discard)
 	}()
 	get := func(url string) (int, string) {
 		resp, err := http.Get(url)
@@ -457,7 +474,7 @@ func TestRun(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("run did not stop")
 	}
-	if err := run(context.Background(), []string{"-mode", "nginx", "-listen", "bad address"}, env(nil), io.Discard); err == nil {
+	if err := run(context.Background(), []string{"-hostnames", "*", "-mode", "nginx", "-listen", "bad address"}, env(nil), io.Discard); err == nil {
 		t.Error("no error for a bad address")
 	}
 }

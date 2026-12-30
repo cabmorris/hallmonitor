@@ -4,14 +4,20 @@
 // It reports whether a request was signed, whether the signature is verified,
 // and which agent sent it. It never decides whether to allow a request.
 //
-//	id, err := hallmonitor.New(hallmonitor.WithHostnames("example.com"))
+//	monitor, err := hallmonitor.New(hallmonitor.WithHostnames("example.com"))
 //	if err != nil {
 //		return err
 //	}
-//	defer id.Close()
-//	http.ListenAndServe(addr, hallmonitor.Middleware(id)(handler))
+//	defer monitor.Close()
+//	http.ListenAndServe(addr, hallmonitor.Middleware(monitor)(handler))
 //
-// A handler then calls [FromContext] to read the [Result].
+// A handler then calls [FromContext] to read the [Result]. Result.Agent is set
+// only when the sender is proven:
+//
+//	res, _ := hallmonitor.FromContext(r.Context())
+//	if res.Agent != nil {
+//		log.Printf("sent by %s", res.Agent.ID)
+//	}
 //
 // A request without a Web Bot Auth signature is [Unsigned]. That means unknown:
 // it can come from a person or from a bot that does not sign.
@@ -61,28 +67,47 @@ func (s Status) String() string {
 	return "unsigned"
 }
 
+// MarshalText returns the same text as String, so that JSON and logs contain
+// the word and not a number.
+func (s Status) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+
+// UnmarshalText reads what MarshalText writes.
+func (s *Status) UnmarshalText(text []byte) error {
+	for _, v := range []Status{Unsigned, Unverified, Verified} {
+		if string(text) == v.String() {
+			*s = v
+			return nil
+		}
+	}
+	return fmt.Errorf("hallmonitor: unknown status %q", text)
+}
+
 // method is the value of Result.Method for Web Bot Auth.
 const method = "web-bot-auth"
 
 // Result is what a request says about its sender.
 //
-// When Status is Unverified, Agent is a claim. Anyone can put any agent's URL
-// in a request, so do not treat an unverified Agent as the sender. When Status
-// is Verified, the holder of a key published at the agent's URL signed the
-// request. That does not say the agent is well behaved, and a signature can be
-// replayed until it expires.
+// When Status is Verified, the holder of a key published at the agent's URL
+// signed the request. That does not say the agent is well behaved, and a
+// signature can be replayed until it expires.
 type Result struct {
-	Status Status
+	Status Status `json:"status"`
 
-	// Agent is the agent that the request names. It is nil when Status is
-	// Unsigned, and when no agent URL could be read. If several signatures are
-	// verified, it is the agent of the first.
-	Agent *Agent
+	// Agent is the agent that sent the request. It is set when Status is
+	// Verified, and nil otherwise. If several signatures are verified, it is the
+	// agent of the first.
+	Agent *Agent `json:"agent,omitempty"`
+
+	// Claimed is the agent that an Unverified request names. It is not proven:
+	// anyone can name any agent. Use it for logs and metrics, and never to
+	// decide who sent the request. It is nil when Status is not Unverified, and
+	// when the request names no valid agent URL.
+	Claimed *Agent `json:"claimed,omitempty"`
 
 	// Method is how the request was identified. The only value now is
 	// "web-bot-auth". It is empty when Status is Unsigned. Values may be added,
 	// so callers must handle ones they do not know.
-	Method string
+	Method string `json:"method,omitempty"`
 
 	// Reason says why Status is Unverified, and is empty otherwise. Use it for
 	// logs and metrics. Values may be added, so callers must handle ones they
@@ -105,27 +130,30 @@ type Result struct {
 	//	key_not_yet_valid      the key's nbf is in the future
 	//	key_expired            the key's exp has passed
 	//	bad_signature          the signature does not match the request
-	Reason string
+	Reason string `json:"reason,omitempty"`
 }
 
 // Agent is a bot or agent.
 type Agent struct {
-	// ID identifies the agent. It is stable and opaque: compare it, store it
-	// and log it, but do not parse it, because its format can change.
-	ID string
+	// ID identifies the agent. The same agent URL gives the same ID in every
+	// version, so it is safe to store and compare. Compare the whole string and
+	// do not parse it. For a listed agent, it is the url in
+	// yearbook/agents.json. An agent that moves its keys to another URL gets a
+	// new ID.
+	ID string `json:"id"`
 	// Name is the agent's name in the registry. It is empty if Listed is false.
-	Name string
+	Name string `json:"name,omitempty"`
 	// Operator is who runs the agent, from the registry. It is empty if Listed
 	// is false.
-	Operator string
-	// Listed says whether the agent is in the registry. It does not depend on
-	// Status: an unverified request can name a listed agent.
-	Listed bool
+	Operator string `json:"operator,omitempty"`
+	// Listed says whether the agent is in the registry. It is not proof: a
+	// Claimed agent can be listed too.
+	Listed bool `json:"listed"`
 }
 
-// Identifier identifies the senders of requests. Create one with New and share
+// Monitor identifies the senders of requests. Create one with New and share
 // it: it is safe for concurrent use, and it holds the key cache.
-type Identifier struct {
+type Monitor struct {
 	verifier    *verify.Verifier
 	directory   *directory.Directory
 	registry    map[string]Agent // by ID
@@ -137,21 +165,28 @@ var registryFile []byte
 
 func init() {
 	bridge.Registry = registryFile
-	bridge.Ready = func(i any) <-chan struct{} { return i.(*Identifier).directory.Ready() }
+	bridge.Ready = func(i any) <-chan struct{} { return i.(*Monitor).directory.Ready() }
 }
 
-// New returns an Identifier. Call Close when it is no longer needed.
+// New returns a Monitor. Call Close when it is no longer needed.
 //
-// With no options, it accepts signatures for any host, and it fetches the keys
-// of any agent that a request names. Fetches use https, follow no redirects and
-// never connect to a private address.
+// It needs WithHostnames or WithAnyHostname, and returns an error without either.
+//
+// By default it fetches the keys of any agent that a request names. Fetches use
+// https, follow no redirects and never connect to a private address.
 //
 // New also starts fetching the keys of every agent in the registry, and keeps
 // them fresh until Close. It does not wait for those fetches.
-func New(opts ...Option) (*Identifier, error) {
+func New(opts ...Option) (*Monitor, error) {
 	c := config{static: verify.StaticKeys{}}
 	for _, o := range opts {
 		o(&c)
+	}
+	switch {
+	case !c.hostnamesGiven && !c.anyHostname:
+		c.fail("no hostnames: pass WithHostnames with the hosts you serve, or WithAnyHostname")
+	case c.hostnamesGiven && c.anyHostname:
+		c.fail("WithHostnames and WithAnyHostname cannot be used together")
 	}
 	if err := errors.Join(c.errs...); err != nil {
 		return nil, err
@@ -179,7 +214,7 @@ func New(opts ...Option) (*Identifier, error) {
 		CacheFile:     c.cacheFile,
 		Logger:        c.logger,
 	})
-	return &Identifier{
+	return &Monitor{
 		directory:   d,
 		registry:    registry,
 		trustedHost: c.trustForwardedHost,
@@ -193,15 +228,15 @@ func New(opts ...Option) (*Identifier, error) {
 }
 
 // Close stops background work and, with WithCacheFile, saves the key cache. An
-// Identifier still works after Close, but fetches no more keys.
-func (i *Identifier) Close() error { return i.directory.Close() }
+// Monitor still works after Close, but fetches no more keys.
+func (m *Monitor) Close() error { return m.directory.Close() }
 
 // Identify reports who sent r. It does not change r or read its body.
 //
 // It makes no network call when the agent's keys are cached. Otherwise it waits
 // for one fetch, up to the limit set by WithFetchTimeout or until r's context
 // ends.
-func (i *Identifier) Identify(r *http.Request) Result {
+func (m *Monitor) Identify(r *http.Request) Result {
 	// Most requests are unsigned, so check that first.
 	if len(r.Header["Signature-Input"]) == 0 {
 		return Result{}
@@ -210,28 +245,34 @@ func (i *Identifier) Identify(r *http.Request) Result {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	m := sigbase.FromRequest(r, scheme, sigbase.NormalizeAuthority(i.host(r), scheme))
-	res := i.verifier.Verify(r.Context(), &m)
+	msg := sigbase.FromRequest(r, scheme, sigbase.NormalizeAuthority(m.host(r), scheme))
+	res := m.verifier.Verify(r.Context(), &msg)
 	if !res.Signed {
 		return Result{}
 	}
-	out := Result{Status: Unverified, Method: method, Reason: string(res.Reason)}
+	agent := m.agent(res.Agent.ID)
 	if res.Verified {
-		out.Status = Verified
+		return Result{Status: Verified, Agent: agent, Method: method}
 	}
-	if res.Agent.ID != "" {
-		agent, ok := i.registry[res.Agent.ID]
-		if !ok {
-			agent.ID = res.Agent.ID
-		}
-		out.Agent = &agent
+	return Result{Status: Unverified, Claimed: agent, Method: method, Reason: string(res.Reason)}
+}
+
+// agent returns a copy of the registry's entry for id, or an unlisted agent. It
+// returns nil if id is empty.
+func (m *Monitor) agent(id string) *Agent {
+	if id == "" {
+		return nil
 	}
-	return out
+	a, ok := m.registry[id]
+	if !ok {
+		a.ID = id
+	}
+	return &a
 }
 
 // host returns the host the client asked for.
-func (i *Identifier) host(r *http.Request) string {
-	if i.trustedHost {
+func (m *Monitor) host(r *http.Request) string {
+	if m.trustedHost {
 		// Proxies append to this header, so the last value is the one from the
 		// nearest proxy. A client can forge the earlier ones.
 		if v := r.Header["X-Forwarded-Host"]; len(v) > 0 {

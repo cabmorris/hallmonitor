@@ -21,7 +21,7 @@ it. Fixes go into the latest release only.
 
 ## What Hall Monitor does not protect against
 
-- **Replay.** Whoever sees a signed request can send it again to the same host until it expires. Set `WithHostnames` so that a signature made for another site is not accepted.
+- **Replay.** Whoever sees a signed request can send it again to the same host until it expires. `WithHostnames` stops replays from other sites. `WithAnyHostname` does not.
 - **A compromised agent.** `verified` proves who holds the key, not what they intend.
 - **Direct access to your application.** Anyone who can go around the sidecar can set its headers.
 - **Write access to the cache file.** Whoever can write it can choose the keys.

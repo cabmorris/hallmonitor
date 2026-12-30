@@ -38,6 +38,7 @@ static_resources:
                           - remove: hallmonitor-agent-name
                           - remove: hallmonitor-agent-operator
                           - remove: hallmonitor-agent-listed
+                          - remove: hallmonitor-claimed-agent-id
                           - append:
                               header: { key: x-original-content-length, value: "%REQ(content-length)%" }
                               append_action: OVERWRITE_IF_EXISTS_OR_ADD

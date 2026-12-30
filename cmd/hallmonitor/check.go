@@ -13,7 +13,7 @@ import (
 // checker answers a proxy's question about a request. It always replies 200,
 // with the result in headers, so the proxy never blocks the request.
 type checker struct {
-	id       *hallmonitor.Identifier
+	monitor  *hallmonitor.Monitor
 	metrics  *metrics
 	log      *slog.Logger
 	original func(*http.Request) (*http.Request, bool)
@@ -29,7 +29,7 @@ func (c *checker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			c.log.Error("the proxy does not send the original request's method, host and URI; check its configuration")
 		})
 	}
-	setHeaders(w.Header(), c.metrics.identify(c.id, orig))
+	setHeaders(w.Header(), c.metrics.identify(c.monitor, orig))
 	w.WriteHeader(http.StatusOK)
 }
 

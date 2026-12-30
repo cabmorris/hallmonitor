@@ -70,7 +70,7 @@ func parse(args []string, lookupEnv func(string) (string, bool), stderr io.Write
 	fs.StringVar(&s.listen, "listen", ":8080", "address for requests")
 	fs.StringVar(&s.adminListen, "admin-listen", ":9090", "address for /healthz, /readyz and /metrics")
 	upstream := fs.String("upstream", "", "upstream URL (required in proxy mode)")
-	hostnames := fs.String("hostnames", "", "comma-separated hosts that signatures may be made for (default any)")
+	hostnames := fs.String("hostnames", "", "comma-separated hosts that you serve, or * for any (required)")
 	trustHost := fs.Bool("trust-forwarded-host", false, "read the request's host from X-Forwarded-Host (proxy mode)")
 	registryOnly := fs.Bool("registry-only", false, "verify only agents in the registry")
 	maxValidity := fs.Duration("max-validity", 24*time.Hour, "longest accepted signature lifetime")
@@ -120,7 +120,12 @@ func parse(args []string, lookupEnv func(string) (string, bool), stderr io.Write
 		hallmonitor.WithFetchTimeout(*fetchTimeout),
 		hallmonitor.WithCacheFile(*cacheFile),
 	}
-	if names := splitList(*hostnames); len(names) > 0 {
+	switch names := splitList(*hostnames); {
+	case len(names) == 0:
+		return nil, errors.New("-hostnames is required: list the hosts that you serve, or use * for any")
+	case len(names) == 1 && names[0] == "*":
+		s.options = append(s.options, hallmonitor.WithAnyHostname())
+	default:
 		s.options = append(s.options, hallmonitor.WithHostnames(names...))
 	}
 	if *trustHost {
@@ -160,21 +165,21 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: s.logLevel}))
-	id, err := hallmonitor.New(append(s.options, hallmonitor.WithLogger(log))...)
+	monitor, err := hallmonitor.New(append(s.options, hallmonitor.WithLogger(log))...)
 	if err != nil {
 		return err
 	}
-	defer id.Close()
+	defer monitor.Close()
 
 	m := newMetrics()
 	var handler http.Handler
 	switch s.mode {
 	case modeProxy:
-		handler = newProxy(id, s.upstream, m, log)
+		handler = newProxy(monitor, s.upstream, m, log)
 	case modeNginx:
-		handler = &checker{id: id, metrics: m, log: log, original: fromNginx}
+		handler = &checker{monitor: monitor, metrics: m, log: log, original: fromNginx}
 	case modeEnvoy:
-		handler = &checker{id: id, metrics: m, log: log, original: fromEnvoy}
+		handler = &checker{monitor: monitor, metrics: m, log: log, original: fromEnvoy}
 	}
 
 	main, err := net.Listen("tcp", s.listen)
@@ -187,7 +192,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return err
 	}
 	log.Info("listening", slog.String("mode", s.mode), slog.String("address", main.Addr().String()), slog.String("admin", admin.Addr().String()))
-	return serve(ctx, log, map[net.Listener]http.Handler{main: handler, admin: adminHandler(bridge.Ready(id), m)})
+	return serve(ctx, log, map[net.Listener]http.Handler{main: handler, admin: adminHandler(bridge.Ready(monitor), m)})
 }
 
 // serve runs a server per listener until ctx ends or one fails.
