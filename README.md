@@ -111,6 +111,7 @@ Compare `Agent.ID` with the agent's `url` in
 |---|---|
 | ChatGPT Agent | `https://chatgpt.com/.well-known/http-message-signatures-directory` |
 | Google-Agent | `https://agent.bot.goog/.well-known/http-message-signatures-directory` |
+| Muse (Meta) | `https://muse.ai/.well-known/http-message-signatures-directory` |
 
 ```go
 const chatGPT = "https://chatgpt.com/.well-known/http-message-signatures-directory"
