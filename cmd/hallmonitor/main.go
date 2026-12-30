@@ -73,6 +73,7 @@ func parse(args []string, lookupEnv func(string) (string, bool), stderr io.Write
 	hostnames := fs.String("hostnames", "", "comma-separated hosts that you serve, or * for any (required)")
 	trustHost := fs.Bool("trust-forwarded-host", false, "read the request's host from X-Forwarded-Host (proxy mode)")
 	registryOnly := fs.Bool("registry-only", false, "verify only agents in the registry")
+	registryUpdates := fs.Bool("registry-updates", true, "download new versions of the registry about once a day")
 	maxValidity := fs.Duration("max-validity", 24*time.Hour, "longest accepted signature lifetime")
 	fetchTimeout := fs.Duration("fetch-timeout", time.Second, "longest wait for keys that are not cached")
 	cacheFile := fs.String("cache-file", "", "file that keeps the key cache between runs")
@@ -133,6 +134,9 @@ func parse(args []string, lookupEnv func(string) (string, bool), stderr io.Write
 	}
 	if *registryOnly {
 		s.options = append(s.options, hallmonitor.WithRegistryOnly())
+	}
+	if !*registryUpdates {
+		s.options = append(s.options, hallmonitor.WithoutRegistryUpdates())
 	}
 	for _, pair := range splitList(*staticKeys) {
 		// A URL can contain "=" in its query, and a file name rarely does.

@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 // TestMain empties the registry, because New fetches the keys of its agents.
 func TestMain(m *testing.M) {
 	bridge.Registry = []byte(`{"version":1,"agents":[]}`)
+	bridge.RegistryURL = ""
 	os.Exit(m.Run())
 }
 
@@ -76,6 +78,109 @@ func TestRegistry(t *testing.T) {
 	}
 }
 
+func TestRegistryUpdates(t *testing.T) {
+	id := setRegistry(t)
+	s := newSigner(t)
+	i := newMonitor(t, WithStaticKeys(testAgent, s.jwks))
+	r := request("site.example")
+	s.sign(r, testAgent, "site.example")
+	if got := i.Identify(r); got.Status != Verified || got.Agent.Listed {
+		t.Fatalf("before: got %+v", got.Agent)
+	}
+
+	// Only the new agent is listed, and an agent with static keys is not fetched.
+	pinned, err := i.acceptRegistry([]byte(`{"version":1,"agents":[{"url":"` + testAgent + `","name":"New","operator":"Example"}]}`))
+	if err != nil || len(pinned) != 0 {
+		t.Fatalf("got %v, %v", pinned, err)
+	}
+	if got := i.Identify(r); got.Status != Verified || *got.Agent != (Agent{testAgent, "New", "Example", true}) {
+		t.Errorf("after: got %+v", got.Agent)
+	}
+	if a := i.agent(id); a.Listed {
+		t.Error("a removed agent is still listed")
+	}
+
+	// A list cannot make a forged request verify, whatever it says.
+	forged := request("site.example")
+	newSigner(t).sign(forged, testAgent, "site.example")
+	if got := i.Identify(forged); got.Status != Unverified || got.Agent != nil {
+		t.Errorf("forged: got %+v", got)
+	}
+
+	for name, data := range map[string]string{
+		"junk": "<html>", "empty": `{"version":1,"agents":[]}`, "none usable": `{"version":1,"agents":[{"url":"http://a"}]}`,
+	} {
+		if _, err := i.acceptRegistry([]byte(data)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if got := i.Identify(r); got.Agent.Name != "New" {
+		t.Errorf("a bad list replaced a good one: %+v", got.Agent)
+	}
+}
+
+// Requests are identified while the registry is replaced.
+func TestRegistryUpdateIsConcurrent(t *testing.T) {
+	s := newSigner(t)
+	i := newMonitor(t, WithStaticKeys(testAgent, s.jwks))
+	r := request("site.example")
+	s.sign(r, testAgent, "site.example")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := range 200 {
+			i.acceptRegistry(fmt.Appendf(nil, `{"version":1,"agents":[{"url":%q,"name":"N%d","operator":"O"}]}`, testAgent, n))
+		}
+	}()
+	for {
+		if got := i.Identify(r); got.Status != Verified {
+			t.Fatalf("got %+v", got)
+		}
+		select {
+		case <-done:
+			return
+		default:
+		}
+	}
+}
+
+// An unreachable address is enough to see whether New tries to download.
+func TestWithoutRegistryUpdates(t *testing.T) {
+	old := bridge.RegistryURL
+	bridge.RegistryURL = "https://127.0.0.1/agents.json"
+	defer func() { bridge.RegistryURL = old }()
+	for name, tt := range map[string]struct {
+		opts []Option
+		want bool
+	}{"default": {nil, true}, "off": {[]Option{WithoutRegistryUpdates()}, false}} {
+		log := &lockedBuffer{}
+		i := newMonitor(t, append(tt.opts, WithLogger(slog.New(slog.NewTextHandler(log, nil))))...)
+		tried := func() bool { return strings.Contains(log.String(), "registry not updated") }
+		for deadline := time.Now().Add(5 * time.Second); tt.want && !tried() && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		if !tt.want {
+			time.Sleep(50 * time.Millisecond)
+		}
+		i.Close()
+		if tried() != tt.want {
+			t.Errorf("%s: download tried: %v", name, !tt.want)
+		}
+	}
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *lockedBuffer) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
 func TestShippedRegistryLoads(t *testing.T) {
 	old := bridge.Registry
 	defer func() { bridge.Registry = old }()
@@ -91,11 +196,11 @@ func TestShippedRegistryLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, a := range known.Agents {
-		if i.registry[a.URL].ID != a.URL {
+		if (*i.registry.Load())[a.URL].ID != a.URL {
 			t.Errorf("%s: the ID is not the url in agents.json", a.URL)
 		}
 	}
-	if a := i.registry["https://chatgpt.com"+canon.WellKnownPath]; !a.Listed || a.Operator != "OpenAI" {
+	if a := (*i.registry.Load())["https://chatgpt.com"+canon.WellKnownPath]; !a.Listed || a.Operator != "OpenAI" {
 		t.Errorf("got %+v", a)
 	}
 }

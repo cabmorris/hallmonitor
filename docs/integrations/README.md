@@ -70,6 +70,7 @@ A flag wins over its variable.
 | `-hostnames` | | Comma-separated hosts that you serve, or `*` for any. Required |
 | `-trust-forwarded-host` | `false` | Read the host from `X-Forwarded-Host`. `proxy` mode only |
 | `-registry-only` | `false` | Verify only agents in the registry |
+| `-registry-updates` | `true` | Download new versions of the registry at startup and about once a day |
 | `-max-validity` | `24h` | Longest accepted signature lifetime |
 | `-fetch-timeout` | `1s` | Longest wait for keys that are not cached |
 | `-cache-file` | | File that keeps the key cache between runs |
@@ -80,7 +81,8 @@ A flag wins over its variable.
 yours. Use `*` only if the proxy in front rejects requests for hosts that you do
 not serve.
 
-The sidecar needs outbound HTTPS to fetch agents' keys.
+The sidecar needs outbound HTTPS to fetch agents' keys, and to
+`raw.githubusercontent.com` for registry updates.
 
 ## Health and metrics
 

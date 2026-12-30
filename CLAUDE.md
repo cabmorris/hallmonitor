@@ -48,6 +48,8 @@ Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. I
 
 - Every `yearbook` entry must come from data fetched from the agent's own domain, with provenance recorded.
 - Never import data from Cloudflare Radar or any other non-commercial-licensed source.
+- Installed versions download `yearbook/agents.json` from `main`. Never make a change that an older version cannot read: add fields, but do not rename, remove or change the meaning of `version`, `url`, `name` and `operator`. An incompatible format goes in a new file.
+- The library uses only names and URLs from the registry. It must never take keys from it.
 - Passive discovery stays local by default. Anything sent off the host must be opt-in.
 
 ## Demo rules

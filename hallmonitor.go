@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	"github.com/cabmorris/hallmonitor/internal/bridge"
 	"github.com/cabmorris/hallmonitor/internal/canon"
@@ -146,8 +147,8 @@ type Agent struct {
 	// Operator is who runs the agent, from the registry. It is empty if Listed
 	// is false.
 	Operator string `json:"operator,omitempty"`
-	// Listed says whether the agent is in the registry. It is not proof: a
-	// Claimed agent can be listed too.
+	// Listed says whether the agent is in the registry. It means known, not
+	// approved. It is not proof either: a Claimed agent can be listed too.
 	Listed bool `json:"listed"`
 }
 
@@ -156,7 +157,8 @@ type Agent struct {
 type Monitor struct {
 	verifier    *verify.Verifier
 	directory   *directory.Directory
-	registry    map[string]Agent // by ID
+	static      verify.StaticKeys
+	registry    atomic.Pointer[map[string]Agent] // by ID; replaced, never changed
 	trustedHost bool
 }
 
@@ -176,7 +178,8 @@ func init() {
 // https, follow no redirects and never connect to a private address.
 //
 // New also starts fetching the keys of every agent in the registry, and keeps
-// them fresh until Close. It does not wait for those fetches.
+// them fresh until Close. It downloads newer versions of the registry too, unless
+// WithoutRegistryUpdates is given. It does not wait for any of this.
 func New(opts ...Option) (*Monitor, error) {
 	c := config{static: verify.StaticKeys{}}
 	for _, o := range opts {
@@ -191,40 +194,58 @@ func New(opts ...Option) (*Monitor, error) {
 	if err := errors.Join(c.errs...); err != nil {
 		return nil, err
 	}
-	known, err := yearbook.Parse(bridge.Registry)
+	m := &Monitor{static: c.static, trustedHost: c.trustForwardedHost}
+	known, err := yearbook.Entries(bridge.Registry)
 	if err != nil {
 		return nil, fmt.Errorf("hallmonitor: %w", err)
 	}
-	registry := make(map[string]Agent, len(known.Agents))
-	var pinned []canon.URL
-	for _, a := range known.Agents {
-		u, err := canon.Parse(a.URL)
-		if err != nil {
-			return nil, fmt.Errorf("hallmonitor: registry: %w", err)
-		}
-		registry[u.ID] = Agent{ID: u.ID, Name: a.Name, Operator: a.Operator, Listed: true}
-		if _, ok := c.static[u.Key]; !ok { // static keys are never fetched
-			pinned = append(pinned, u)
-		}
+	updates := directory.Registry{URL: bridge.RegistryURL, Accept: m.acceptRegistry}
+	if c.noRegistryUpdates {
+		updates.URL = ""
 	}
-	d := directory.New(directory.Config{
-		Pinned:        pinned,
+	m.directory = directory.New(directory.Config{
+		Pinned:        m.setRegistry(known),
+		Registry:      updates,
 		PinnedOnly:    c.registryOnly,
 		InlineTimeout: c.fetchTimeout,
 		CacheFile:     c.cacheFile,
 		Logger:        c.logger,
 	})
-	return &Monitor{
-		directory:   d,
-		registry:    registry,
-		trustedHost: c.trustForwardedHost,
-		verifier: verify.New(verify.Config{
-			Keys:        keySource{c.static, d},
-			Hostnames:   c.hostnames,
-			MaxValidity: c.maxValidity,
-			Logger:      c.logger,
-		}),
-	}, nil
+	m.verifier = verify.New(verify.Config{
+		Keys:        keySource{c.static, m.directory},
+		Hostnames:   c.hostnames,
+		MaxValidity: c.maxValidity,
+		Logger:      c.logger,
+	})
+	return m, nil
+}
+
+// acceptRegistry uses a downloaded registry. The registry only gives names to
+// agent URLs, and keys always come from the agent, so a bad one cannot make a
+// request verify as another agent.
+func (m *Monitor) acceptRegistry(data []byte) ([]canon.URL, error) {
+	known, err := yearbook.Entries(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(known) == 0 {
+		return nil, errors.New("the registry has no usable agents")
+	}
+	return m.setRegistry(known), nil
+}
+
+// setRegistry replaces the registry and returns the agents whose keys to keep
+// loaded.
+func (m *Monitor) setRegistry(known []yearbook.Entry) (pinned []canon.URL) {
+	registry := make(map[string]Agent, len(known))
+	for _, e := range known {
+		registry[e.URL.ID] = Agent{ID: e.URL.ID, Name: e.Name, Operator: e.Operator, Listed: true}
+		if _, ok := m.static[e.URL.Key]; !ok { // static keys are never fetched
+			pinned = append(pinned, e.URL)
+		}
+	}
+	m.registry.Store(&registry)
+	return pinned
 }
 
 // Close stops background work and, with WithCacheFile, saves the key cache. An
@@ -263,7 +284,7 @@ func (m *Monitor) agent(id string) *Agent {
 	if id == "" {
 		return nil
 	}
-	a, ok := m.registry[id]
+	a, ok := (*m.registry.Load())[id]
 	if !ok {
 		a.ID = id
 	}

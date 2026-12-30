@@ -136,10 +136,54 @@ func TestParseList(t *testing.T) {
 	}
 }
 
+func TestEntriesToleratesNewerFiles(t *testing.T) {
+	got, err := Entries([]byte(`{"version":1,"generated":"later","agents":[
+		{"url":"https://a.example/k","name":"A","operator":"Org","source":"new-kind","extra":{"x":1}},
+		{"url":"https://a.example/k","name":"Twice","operator":"Org"},
+		{"url":"http://b.example/k","name":"B","operator":"Org"},
+		{"url":"https://B.example/k","name":"B","operator":"Org"},
+		{"url":"https://c.example/k?q","name":"C","operator":"Org"},
+		{"url":"https://d.example/k","name":"D\r\nHallmonitor-Status: verified","operator":"Org"},
+		{"url":"https://e.example/k","name":"E"},
+		{"url":7,"name":"F","operator":"Org"},
+		"junk",
+		{"url":"https://z.example/k","name":"Z","operator":"Org"}]}`))
+	if err != nil || len(got) != 2 || got[0].URL.ID != "https://a.example/k" || got[0].Name != "A" || got[1].Name != "Z" {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	for name, data := range map[string]string{
+		"junk": "<html>", "newer version": `{"version":2,"agents":[]}`, "no version": `{"agents":[]}`,
+		"too many":  `{"version":1,"agents":[` + strings.Repeat("1,", maxAgents) + `1]}`,
+		"too large": strings.Repeat(" ", maxSize+1),
+	} {
+		if _, err := Entries([]byte(data)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	// The shipped file means the same to both readers.
+	data, err := os.ReadFile("../../yearbook/agents.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Entries(data); err != nil || len(got) != len(f.Agents) {
+		t.Errorf("read %d of %d agents, %v", len(got), len(f.Agents), err)
+	}
+}
+
 func FuzzYearbook(f *testing.F) {
 	f.Add(file(agent()))
 	f.Add([]byte("https://a.example/k # x\r\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {
+		entries, err := Entries(data)
+		for _, e := range entries {
+			if err != nil || !validName(e.Name) || !validName(e.Operator) || e.URL.Key != e.URL.ID {
+				t.Fatalf("got an unusable entry: %+v, %v", e, err)
+			}
+		}
 		if p, err := Parse(data); err == nil {
 			out, err := p.Marshal()
 			if err != nil {

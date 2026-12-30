@@ -18,6 +18,9 @@ domain that serves its keys.
 
 4. Open a pull request with the changes to `yearbook/`.
 
+A maintainer checks that the name and operator match the domain before merging.
+Installed copies of Hall Monitor get the new entry within about a day.
+
 The evidence is a public page on your site that describes the agent. CI fetches
 your directory again and fails if any key in it did not sign the response.
 

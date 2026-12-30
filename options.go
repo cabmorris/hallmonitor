@@ -20,6 +20,7 @@ type config struct {
 	anyHostname        bool
 	trustForwardedHost bool
 	registryOnly       bool
+	noRegistryUpdates  bool
 	static             verify.StaticKeys
 	maxValidity        time.Duration
 	fetchTimeout       time.Duration
@@ -74,6 +75,14 @@ func WithTrustForwardedHost() Option {
 // key_unavailable, and their keys are not fetched.
 func WithRegistryOnly() Option {
 	return func(c *config) { c.registryOnly = true }
+}
+
+// WithoutRegistryUpdates uses only the registry that is built into this version.
+// By default, a Monitor downloads the newest registry from this project's GitHub
+// repository when it starts and about once a day. Without updates, agents added
+// later still verify, but without a name, and not with WithRegistryOnly.
+func WithoutRegistryUpdates() Option {
+	return func(c *config) { c.noRegistryUpdates = true }
 }
 
 // WithStaticKeys supplies an agent's keys as a JSON Web Key Set, so they are

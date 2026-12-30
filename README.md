@@ -53,6 +53,7 @@ Without the middleware, call `monitor.Identify(r)`. It needs Go 1.26 or later.
 | `WithAnyHostname` | Accept signatures for any host. Safe only if something in front rejects requests for hosts that you do not serve |
 | `WithTrustForwardedHost` | Read the host from `X-Forwarded-Host`. Use only behind a proxy that sets it |
 | `WithRegistryOnly` | Verify only agents in the registry |
+| `WithoutRegistryUpdates` | Use only the registry built into this version |
 | `WithStaticKeys` | Supply an agent's keys, so they are never fetched |
 | `WithMaxValidity` | Longest accepted signature lifetime. Default 24 hours |
 | `WithFetchTimeout` | Longest wait for keys that are not cached. Default 1 second |
@@ -100,7 +101,7 @@ The replies are `{"status":"unsigned"}` and
 - **`Agent` is set only when the request is `Verified`.** It is who sent the request.
 - **`Claimed` is set only when the request is `Unverified`.** It is who the request says it is from. Anyone can name any agent, so use it only in logs and metrics.
 - **`Reason` says why a request is `Unverified`.** Use it in logs and metrics. The Go documentation lists the values, and more can be added.
-- **`Agent.Listed` says that the agent is in the registry.** It does not recommend the agent.
+- **`Agent.Listed` says that the agent is in the registry.** It means known, not approved. Whether to trust an agent is your decision.
 
 ### Recognize an agent
 
@@ -153,6 +154,15 @@ Later requests use the cache and make no network calls.
 
 [`yearbook/`](yearbook/) lists known agents. Every entry was fetched from the
 agent's own domain and records where it was found.
+
+**Hall Monitor keeps its copy up to date.** It downloads `agents.json` from this
+repository's `main` branch at startup and about once a day. The download sends no
+data about your traffic. `WithoutRegistryUpdates` turns it off.
+
+- A new agent gets its name without an upgrade. A person reviews every new entry before it is merged.
+- If a download fails or the file is not valid, the last good list stays in use. The first one is built in.
+- The registry only gives names to agent URLs. Keys always come from the agent, so a wrong entry cannot make a request verify as another agent.
+- Agents that are not listed can still be verified, except with `WithRegistryOnly`.
 
 | File | Contents |
 |---|---|

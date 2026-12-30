@@ -94,6 +94,7 @@ Options:
 | `WithAnyHostname()` | Off | Accept any hostname. Cannot be combined with `WithHostnames` |
 | `WithTrustForwardedHost()` | Off | Read the authority from `X-Forwarded-Host` |
 | `WithRegistryOnly()` | Off | Verify only agents in the registry |
+| `WithoutRegistryUpdates()` | Updates on | Use only the built-in registry |
 | `WithStaticKeys(agentURL string, jwks []byte)` | None | Supply an agent's keys directly. No fetch is made for that agent |
 | `WithMaxValidity(d time.Duration)` | 24h | Longest accepted signature lifetime |
 | `WithFetchTimeout(d time.Duration)` | 1s | Limit on an inline directory fetch |
@@ -213,6 +214,7 @@ Agent URL rules:
 - Strip any inbound `Hallmonitor-*` headers before setting its own.
 - Headers set for the upstream: `Hallmonitor-Status`, `Hallmonitor-Method`, `Hallmonitor-Reason`, `Hallmonitor-Agent-Id`, `Hallmonitor-Agent-Name`, `Hallmonitor-Agent-Operator`, `Hallmonitor-Agent-Listed`, `Hallmonitor-Claimed-Agent-Id`. The `Hallmonitor-Agent-*` headers have a value only when the status is `verified`.
 - `-hostnames` is required. `*` accepts any host.
+- `-registry-updates=false` uses only the built-in registry.
 - Always passes the request through. Never returns 4xx because of a signature.
 - Endpoints: `/healthz`, `/readyz` (ready once the registry is preloaded), `/metrics`.
 - Ship a static binary, a Docker image, and integration guides for nginx, Envoy, Caddy, Traefik and CloudFront.
@@ -237,7 +239,18 @@ Entry fields:
 - current key thumbprints
 - append-only key history
 
-Format: the registry-draft URL list for interoperability, plus a JSON sidecar file for metadata. Signed snapshots come in a later phase.
+Format: the registry-draft URL list for interoperability, plus a JSON sidecar file for metadata.
+
+Updates:
+
+| Topic | Decision |
+|---|---|
+| Source | `yearbook/agents.json` on `main`, from `raw.githubusercontent.com`, through the SSRF guard. Merging a pull request publishes it |
+| Schedule | At startup and about once a day, with jitter. After a failure, about once an hour |
+| Default | On, including with `WithRegistryOnly`. `WithoutRegistryUpdates` turns it off |
+| Fallback | The last good list stays in use. The first one is built in |
+| Compatibility | The library ignores unknown fields and skips entries it cannot use. An incompatible format goes in a new file |
+| Signing | None. The registry supplies only names and URLs, and keys always come from the agent. The worst a wrong entry can do is mislabel an agent, and the owner approves every merge |
 
 ## 10. Acceptance criteria
 
@@ -322,7 +335,6 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 
 ## 13. Deferred
 
-- Signed registry snapshots and their hosting
 - Automatic demo deploys from CI
 - Detection of unsigned bots (a future `Method`; working codename `waldo`)
 - Shared cache (Redis) for fleets

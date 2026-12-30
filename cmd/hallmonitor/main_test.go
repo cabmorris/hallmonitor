@@ -29,6 +29,7 @@ import (
 // TestMain empties the registry, because New fetches the keys of its agents.
 func TestMain(m *testing.M) {
 	bridge.Registry = []byte(`{"version":1,"agents":[]}`)
+	bridge.RegistryURL = ""
 	os.Exit(m.Run())
 }
 
