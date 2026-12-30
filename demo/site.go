@@ -34,6 +34,9 @@ type site struct {
 	monitor *hallmonitor.Monitor
 	client  *http.Client
 	page    []byte
+
+	live      *live
+	visitPage *template.Template
 }
 
 // newSite configures the server for its public URL. With an http URL, which is
@@ -47,7 +50,7 @@ func newSite(baseURL, seed string) (*site, error) {
 	if base.Scheme == "https" && seed == "" {
 		return nil, errors.New("DEMO_AGENT_SEED is required when BASE_URL is https")
 	}
-	s := &site{base: base}
+	s := &site{base: base, live: newLive()}
 	if s.agent, err = newAgent(seed, base.Host); err != nil {
 		return nil, err
 	}
@@ -59,6 +62,9 @@ func newSite(baseURL, seed string) (*site, error) {
 		opts = append(opts, hallmonitor.WithStaticKeys(s.agent.url, s.agent.jwks))
 	}
 	if s.page, err = renderPage(base.String()); err != nil {
+		return nil, err
+	}
+	if s.visitPage, err = template.ParseFS(web, "web/visit.html"); err != nil {
 		return nil, err
 	}
 	if s.monitor, err = hallmonitor.New(opts...); err != nil {
@@ -76,7 +82,7 @@ func (s *site) close() { s.monitor.Close() }
 func (s *site) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.servePage)
-	for name, contentType := range map[string]string{"style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8"} {
+	for name, contentType := range map[string]string{"style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "live.js": "text/javascript; charset=utf-8"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, _ *http.Request) {
 			data, _ := web.ReadFile("web/" + name)
 			w.Header().Set("Content-Type", contentType)
@@ -87,6 +93,11 @@ func (s *site) handler() http.Handler {
 	mux.HandleFunc("GET /identify", s.identify)
 	mux.HandleFunc("POST /demo/signed", s.send(false))
 	mux.HandleFunc("POST /demo/tampered", s.send(true))
+	mux.HandleFunc("POST /live", s.startTest)
+	mux.HandleFunc("GET /live/{code}", s.readTest)
+	mux.HandleFunc("POST /live/{code}/demo-agent", s.sendDemoAgent)
+	mux.HandleFunc("GET /t/{code}", s.visitTest)
+	mux.HandleFunc("POST /t/{code}", s.visitTest)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET "+directoryPath, s.agent.serveDirectory(s.base.Host))
 	return secure(mux)
@@ -96,7 +107,7 @@ func (s *site) handler() http.Handler {
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
@@ -205,6 +216,6 @@ func renderPage(base string) ([]byte, error) {
 		return nil, err
 	}
 	var b bytes.Buffer
-	err = t.Execute(&b, map[string]any{"Base": base, "Agents": k.Agents})
+	err = t.Execute(&b, map[string]any{"Base": base, "Agents": k.Agents, "Shapes": shapes})
 	return b.Bytes(), err
 }

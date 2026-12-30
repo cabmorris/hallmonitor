@@ -18,19 +18,25 @@ var seed = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789a
 // start runs the demo as a local run does, with an http BASE_URL.
 func start(t *testing.T) (base string) {
 	t.Helper()
+	base, _ = startSite(t)
+	return base
+}
+
+func startSite(t *testing.T) (base string, s *site) {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	base = "http://" + l.Addr().String()
-	s, err := newSite(base, "")
+	s, err = newSite(base, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := &httptest.Server{Listener: l, Config: &http.Server{Handler: s.handler()}}
 	srv.Start()
 	t.Cleanup(func() { srv.Close(); s.close() })
-	return base
+	return base, s
 }
 
 func call(t *testing.T, method, url string) (*http.Response, string) {
@@ -109,7 +115,7 @@ func TestPageAndRoutes(t *testing.T) {
 		resp.Header.Get("Signature") == "" || !strings.Contains(body, `"kty":"OKP"`) {
 		t.Errorf("directory: got %v %s", resp.Header, body)
 	}
-	for path, want := range map[string]int{"/health": 200, "/style.css": 200, "/app.js": 200, "/web/agents.json": 404, "/other": 404, "/demo/signed": 405} {
+	for path, want := range map[string]int{"/health": 200, "/style.css": 200, "/app.js": 200, "/live.js": 200, "/web/visit.html": 404, "/live": 405, "/web/agents.json": 404, "/other": 404, "/demo/signed": 405} {
 		if resp, _ := call(t, "GET", base+path); resp.StatusCode != want {
 			t.Errorf("%s: got %d, want %d", path, resp.StatusCode, want)
 		}

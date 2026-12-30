@@ -104,3 +104,78 @@ footer { padding-top: 1.5rem; border-top: 1px solid var(--rule); color: var(--so
   body { padding-top: 2rem; }
   section { grid-template-columns: minmax(0, 1fr); padding: 2rem 0; }
 }
+
+/* The live test. The desk is dark in both themes, so the paper pass stands out. */
+.stage { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; align-items: start; padding-top: 2.25rem; }
+.stage h2 { font-size: 1.9rem; }
+.shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
+.shapes button {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--slip); color: var(--ink);
+  border: 1px solid var(--rule);
+}
+.shapes button:hover { border-color: var(--accent); filter: none; }
+.shapes button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.shape { flex: none; width: 1.3rem; height: 1.3rem; background: currentColor; }
+.star { clip-path: polygon(50% 2%, 62% 37%, 98% 37%, 69% 58%, 80% 94%, 50% 72%, 20% 94%, 31% 58%, 2% 37%, 38% 37%); }
+.bolt { clip-path: polygon(60% 0, 15% 57%, 46% 57%, 36% 100%, 85% 40%, 54% 40%); }
+.moon { background: none; border-radius: 50%; box-shadow: inset 0.42rem -0.18rem 0 0 currentColor; }
+.drop { border-radius: 0 50% 50% 50%; transform: rotate(45deg) scale(0.75); }
+.leaf { border-radius: 0 100% 0 100%; }
+.heart { clip-path: polygon(50% 95%, 6% 50%, 3% 28%, 16% 10%, 36% 9%, 50% 25%, 64% 9%, 84% 10%, 97% 28%, 94% 50%); }
+
+.prompt { padding: 0.8rem 1rem; background: var(--slip); border: 1px solid var(--rule); border-radius: 4px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; margin: 0.8rem 0 0.5rem; }
+.plain { background: none; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.clock { margin: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
+
+.desk { padding: 2rem; border-radius: 6px; background: #17362a; color: #dcebe3; }
+.pass {
+  position: relative;
+  min-height: 21rem;
+  padding: 1.4rem 1.6rem 1.6rem;
+  background: #fbf3d9;
+  color: #22301f;
+  border-radius: 3px;
+  box-shadow: 0 1.2rem 2.4rem rgb(0 0 0 / 0.35);
+}
+.pass-title { margin: 0 0 0.9rem; padding-bottom: 0.6rem; border-bottom: 3px double #22301f; font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.pass dl { margin: 0; }
+.pass dl div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline; padding: 0.42rem 0; border-bottom: 1px solid #cdbf93; }
+.pass dt { font-family: inherit; font-size: 0.85rem; color: #5e5a3c; }
+.pass dd { min-height: 1.55em; margin: 0; font-family: var(--mono); font-size: 0.95rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pass [data-field="agent"] { font-size: 1.2rem; font-weight: 700; }
+.wait { margin: 1.1rem 0 0; font-weight: 600; }
+.waiting .wait::before { content: ""; display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.6rem; border-radius: 50%; background: #17663f; animation: pulse 1.4s ease-in-out infinite; }
+.stamp {
+  width: max-content;
+  margin: 1.1rem 0 0 auto;
+  padding: 0.15rem 0.8rem;
+  border: 4px solid currentColor;
+  border-radius: 6px;
+  font: 800 2rem/1.25 var(--mono);
+  letter-spacing: -0.02em;
+  transform: rotate(-6deg);
+}
+.stamp[hidden] { display: none; }
+.is-verified .stamp { color: #12653b; }
+.is-unverified .stamp { color: #a33a0c; }
+.is-unsigned .stamp { color: #4a5666; }
+.arrived .stamp { animation: stamp 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.arrived { animation: thud 0.3s 0.2s ease-out; }
+.log { margin: 1.4rem 0 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.log li { padding: 0.4rem 0; border-top: 1px solid #315a48; color: #dcebe3; overflow-wrap: anywhere; }
+.log li.verified { color: #8be0b0; }
+.log li.unverified { color: #ffbd85; }
+.log time { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+@keyframes stamp { from { opacity: 0; transform: rotate(6deg) scale(2.6); } to { opacity: 1; transform: rotate(-6deg) scale(1); } }
+@keyframes thud { 40% { transform: translateY(4px) rotate(0.4deg); } }
+@keyframes pulse { 50% { opacity: 0.25; } }
+
+.visit main { max-width: 42rem; margin-top: 0; }
+.visit h2 { margin-top: 2rem; }
+.pressed { padding: 0.8rem 1rem; background: var(--slip); border: 1px solid var(--rule); border-radius: 4px; }
+@media (max-width: 58rem) { .stage { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 30rem) { .shapes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .desk { padding: 1rem; } .stamp { font-size: 1.6rem; } }
+@media (prefers-reduced-motion: reduce) { .arrived, .arrived .stamp, .waiting .wait::before { animation: none; } }

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hall Monitor test page</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="visit">
+<main>
+{{- if .Found}}
+  <h1>Hall Monitor sees you as <span class="{{.Status}}">{{.Status}}</span></h1>
+  {{- if .Agent}}
+  <p class="lede">You are {{or .Agent.Name .Agent.ID}}{{with .Agent.Operator}}, run by {{.}}{{end}}. Your signature proves it.</p>
+  {{- else if .Claimed}}
+  <p class="lede">You say you are {{or .Claimed.Name .Claimed.ID}}, but your signature does not prove it. Reason: <code>{{.Reason}}</code>.</p>
+  {{- else if eq .Status "unverified"}}
+  <p class="lede">Your request is signed, but not proven. Reason: <code>{{.Reason}}</code>.</p>
+  {{- else}}
+  <p class="lede">Your request has no signature, so Hall Monitor cannot say who you are.</p>
+  {{- end}}
+  {{- if .Press}}
+  <p class="pressed">You pressed <strong>{{.Press}}</strong>. The person who gave you this link can see it.</p>
+  {{- end}}
+  <h2>Press the shape you were asked to press</h2>
+  <form method="post" action="/t/{{.Code}}" class="shapes">
+    {{- range .Shapes}}
+    <button name="shape" value="{{.}}"><span class="shape {{.}}" aria-hidden="true"></span>{{.}}</button>
+    {{- end}}
+  </form>
+{{- else}}
+  <h1>This test has ended</h1>
+  <p class="lede">Test links last 10 minutes. <a href="/">Start another one</a>.</p>
+{{- end}}
+</main>
+</body>
+</html>
