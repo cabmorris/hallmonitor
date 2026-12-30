@@ -29,11 +29,11 @@ const (
 
 // site is the demo server.
 type site struct {
-	base   *url.URL
-	agent  *agent
-	id     *hallmonitor.Identifier
-	client *http.Client
-	page   []byte
+	base    *url.URL
+	agent   *agent
+	monitor *hallmonitor.Monitor
+	client  *http.Client
+	page    []byte
 }
 
 // newSite configures the server for its public URL. With an http URL, which is
@@ -61,7 +61,7 @@ func newSite(baseURL, seed string) (*site, error) {
 	if s.page, err = renderPage(base.String()); err != nil {
 		return nil, err
 	}
-	if s.id, err = hallmonitor.New(opts...); err != nil {
+	if s.monitor, err = hallmonitor.New(opts...); err != nil {
 		return nil, err
 	}
 	s.client = &http.Client{
@@ -71,7 +71,7 @@ func newSite(baseURL, seed string) (*site, error) {
 	return s, nil
 }
 
-func (s *site) close() { s.id.Close() }
+func (s *site) close() { s.monitor.Close() }
 
 func (s *site) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -103,28 +103,9 @@ func secure(next http.Handler) http.Handler {
 	})
 }
 
-type result struct {
-	Status string       `json:"status"`
-	Method string       `json:"method"`
-	Reason string       `json:"reason"`
-	Agent  *resultAgent `json:"agent"` // null when the request names no agent
-}
-
-type resultAgent struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Operator string `json:"operator"`
-	Listed   bool   `json:"listed"`
-}
-
 // identify reports on the caller's own request. It never rejects one.
 func (s *site) identify(w http.ResponseWriter, r *http.Request) {
-	res := s.id.Identify(r)
-	out := result{Status: res.Status.String(), Method: res.Method, Reason: res.Reason}
-	if a := res.Agent; a != nil {
-		out.Agent = &resultAgent{a.ID, a.Name, a.Operator, a.Listed}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, s.monitor.Identify(r))
 }
 
 // send signs a request as the demo agent, sends it to this site's own /identify

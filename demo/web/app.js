@@ -11,6 +11,7 @@ function headers(result) {
     ["Hallmonitor-Agent-Name", agent.name],
     ["Hallmonitor-Agent-Operator", agent.operator],
     ["Hallmonitor-Agent-Listed", result.agent ? String(agent.listed) : ""],
+    ["Hallmonitor-Claimed-Agent-Id", result.claimed ? result.claimed.id : ""],
   ].map(([name, value]) => (name + ": " + (value || "")).trimEnd()).join("\n");
 }
 
@@ -24,7 +25,7 @@ function element(tag, className, text) {
 function sender(result) {
   if (result.status === "verified") return "Signed by " + result.agent.id;
   if (result.status === "unverified") {
-    return result.agent ? "Claims to be " + result.agent.id + ". Not proven." : "Signed, but it names no agent.";
+    return result.claimed ? "Claims to be " + result.claimed.id + ". Not proven." : "Signed, but it names no agent.";
   }
   return "Sender unknown.";
 }
