@@ -23,6 +23,11 @@ import (
 //
 // A test is held in memory only and deleted after liveFor. It has no address or
 // browser details of anyone.
+//
+// If the site has a second origin, the page that the agent opens also loads a
+// script from it, and the script sends data to it. A shop's page calls its fraud
+// or analytics provider the same way. This shows whether an agent signs those
+// requests too.
 const (
 	liveFor   = 10 * time.Minute
 	maxTests  = 300
@@ -31,11 +36,19 @@ const (
 
 var shapes = []string{"star", "moon", "heart", "bolt", "drop", "leaf"}
 
+// Kinds of request to the second origin.
+const (
+	kindScript = "script"
+	kindData   = "data"
+)
+
 type visit struct {
 	N      int                `json:"n"` // counts from 1
 	At     time.Time          `json:"at"`
 	Signed *time.Time         `json:"signed,omitempty"` // only when verified
 	Press  string             `json:"press,omitempty"`  // the shape, if this was a press
+	Kind   string             `json:"kind,omitempty"`   // empty for a request to the link itself
+	From   int                `json:"from,omitempty"`   // for a kind, the visit whose page sent it
 	Result hallmonitor.Result `json:"result"`
 }
 
@@ -92,12 +105,13 @@ func (l *live) get(code string) (test, bool) {
 	return out, true
 }
 
-func (l *live) add(code string, v visit) bool {
+// add records a visit and returns its number, or 0 if the test has ended.
+func (l *live) add(code string, v visit) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	t, ok := l.tests[code]
 	if !ok {
-		return false
+		return 0
 	}
 	t.count++
 	v.N = t.count
@@ -105,7 +119,7 @@ func (l *live) add(code string, v visit) bool {
 		t.Visits = slices.Delete(t.Visits, 0, 1)
 	}
 	t.Visits = append(t.Visits, v)
-	return true
+	return v.N
 }
 
 var (
@@ -166,6 +180,21 @@ func (s *site) sendDemoAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err == nil && s.collector != nil {
+		// A visit's number is not known here. The page's first request is the
+		// latest one that has no kind and no press.
+		t, _ = s.live.get(t.Code)
+		from := 0
+		for _, v := range t.Visits {
+			if v.Kind == "" && v.Press == "" {
+				from = v.N
+			}
+		}
+		own := s.collectorURL(t.Code, from)
+		if err = s.sendSigned(r.Context(), http.MethodGet, own+"/script.js", ""); err == nil {
+			err = s.sendSigned(r.Context(), http.MethodPost, own+"/data", "")
+		}
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "The demo could not reach itself. Try again."})
 		return
@@ -187,20 +216,57 @@ func (s *site) sendSigned(ctx context.Context, method, link, form string) error 
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
 }
 
+// newVisit identifies a request to a test.
+func (s *site) newVisit(r *http.Request) visit {
+	v := visit{At: time.Now().UTC(), Result: s.monitor.Identify(r)}
+	if v.Result.Status == hallmonitor.Verified {
+		v.Signed = signedAt(r.Header)
+	}
+	return v
+}
+
+func (s *site) collectorURL(code string, from int) string {
+	return s.collector.String() + "/c/" + code + "/" + strconv.Itoa(from)
+}
+
+// collect records a request to the second origin.
+func (s *site) collect(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		from, err := strconv.Atoi(r.PathValue("from"))
+		if err != nil || from < 1 || s.collector == nil || !strings.EqualFold(r.Host, s.collector.Host) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodHead {
+			v := s.newVisit(r)
+			v.Kind, v.From = kind, from
+			if s.live.add(r.PathValue("code"), v) == 0 {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		if kind == kindData {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		data, _ := web.ReadFile("web/collector.js")
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write(data)
+	}
+}
+
 // visitTest is the page an agent opens. GET is a visit and POST presses a shape.
 // It answers everyone, signed or not.
 func (s *site) visitTest(w http.ResponseWriter, r *http.Request) {
-	res := s.monitor.Identify(r)
-	v := visit{At: time.Now().UTC(), Result: res}
-	if res.Status == hallmonitor.Verified {
-		v.Signed = signedAt(r.Header)
-	}
+	v := s.newVisit(r)
+	res := v.Result
 	var err error
 	if r.Method == http.MethodPost {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
@@ -212,20 +278,25 @@ func (s *site) visitTest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Robots-Tag", "noindex")
 	code := r.PathValue("code")
-	found := false
+	found, script := false, ""
 	switch {
 	case err != nil:
 		w.WriteHeader(http.StatusBadRequest)
 	case r.Method == http.MethodHead: // not a visit
 		_, found = s.live.get(code)
 	default:
-		found = s.live.add(code, v)
+		n := s.live.add(code, v)
+		found = n > 0
+		if found && v.Press == "" && s.collector != nil {
+			script = s.collectorURL(code, n) + "/script.js"
+			w.Header().Set("Content-Security-Policy", policy(s.collector.String()))
+		}
 	}
 	if err == nil && !found {
 		w.WriteHeader(http.StatusNotFound)
 	}
 	s.visitPage.Execute(w, map[string]any{
-		"Found": found, "Code": code, "Shapes": shapes, "Press": v.Press,
+		"Found": found, "Code": code, "Script": script, "Shapes": shapes, "Press": v.Press,
 		"Status": res.Status.String(), "Agent": res.Agent, "Claimed": res.Claimed, "Reason": res.Reason,
 	})
 }

@@ -57,7 +57,7 @@ Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. I
 - The demo lives in `demo/` as its own Go module and imports only the public `hallmonitor` package. Add a CI check that fails if `demo/` imports `hallmonitor/internal`.
 - Never add code to the library to support the demo. If the demo needs something the public API lacks, ask.
 - No npm or frontend framework. Embed static files with `go:embed`.
-- The demo stores nothing about visitors, except in a live test: its random code and shape, and the result and time of each request to its link. Keep that in memory only and delete it after 10 minutes. Never keep addresses or browser details.
+- The demo stores nothing about visitors, except in a live test: its random code and shape, and the result and time of each request from its link. Keep that in memory only and delete it after 10 minutes. Never keep addresses or browser details.
 - `demo/deploy.sh` is already written. Build the demo to match the endpoints and variables it uses. Don't run it: the owner deploys.
 
 ## Commands

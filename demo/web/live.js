@@ -5,9 +5,9 @@
   const root = document.getElementById("live");
   const find = (selector) => root.querySelector(selector);
   const pass = find(".pass"), stamp = find(".stamp"), wait = find(".wait"), log = find(".log"), clock = find(".clock");
-  let test = null, seen = 0, latest = null, pressed = "", timer = 0, skew = 0;
+  let test = null, seen = 0, latest = null, pressed = "", other = {}, run = new Set(), timer = 0, skew = 0;
 
-  const field = (name, value) => { find(`[data-field="${name}"]`).textContent = value || ""; };
+  const field = (name, value) => { const e = find(`[data-field="${name}"]`); if (e) e.textContent = value || ""; };
   const now = () => Date.now() + skew;
   const seconds = (ms) => Math.max(0, Math.round(ms / 1000));
   const ago = (ms) => seconds(ms) < 60 ? seconds(ms) + " s ago" : Math.floor(seconds(ms) / 60) + " min ago";
@@ -19,9 +19,9 @@
   }
 
   function reset() {
-    seen = 0; latest = null; pressed = "";
+    seen = 0; latest = null; pressed = ""; other = {}; run = new Set();
     log.replaceChildren();
-    for (const name of ["agent", "operator", "arrived", "signed", "press"]) field(name, "");
+    for (const name of ["agent", "operator", "arrived", "signed", "press", "other"]) field(name, "");
     stamp.hidden = true;
     pass.className = "pass waiting";
     wait.hidden = false;
@@ -32,29 +32,46 @@
     return visit.press + (visit.press === test.shape ? ", the shape you picked" : ", not the shape you picked");
   }
 
+  function record(visit, action) {
+    const result = visit.result;
+    const item = document.createElement("li");
+    item.className = result.status;
+    const time = document.createElement("time");
+    time.textContent = new Date(visit.at).toLocaleTimeString();
+    item.append(time, ` ${result.claimed ? "Unproven: " : ""}${title(result)} ${action}. `, result.reason ? result.reason : result.status);
+    log.prepend(item);
+  }
+
+  const showOther = () => field("other", ["script", "data"].map((k) => `${k} ${other[k] || "not sent"}`).join(", "));
+
+  // A request to the other site. It belongs to the page of an earlier visit.
+  function arriveOther(visit) {
+    record(visit, visit.kind === "script" ? "loaded the other site's script" : "sent data to the other site");
+    if (!run.has(visit.from)) return;
+    other[visit.kind] = visit.result.status;
+    showOther();
+  }
+
   function arrive(visit) {
+    if (visit.kind) { arriveOther(visit); return; }
     const result = visit.result;
     // A press by someone else must not carry over to this sender.
-    if (!latest || title(latest.result) !== title(result) || latest.result.status !== result.status) pressed = "";
+    if (!latest || title(latest.result) !== title(result) || latest.result.status !== result.status) { pressed = ""; other = {}; run = new Set(); }
+    run.add(visit.n);
     if (visit.press) pressed = press(visit);
     latest = visit;
     wait.hidden = true;
     field("agent", (result.claimed ? "Claims to be " : "") + title(result));
     field("operator", result.agent ? result.agent.operator || new URL(result.agent.id).host : "Not proven");
     field("press", pressed || "Nothing yet");
+    showOther();
     stamp.hidden = false;
     stamp.textContent = result.status;
     pass.className = "pass";
     void pass.offsetWidth; // restarts the animation for each arrival
     pass.className = "pass arrived is-" + result.status;
 
-    const item = document.createElement("li");
-    item.className = result.status;
-    const time = document.createElement("time");
-    time.textContent = new Date(visit.at).toLocaleTimeString();
-    const text = visit.press ? "pressed " + visit.press : "opened the link";
-    item.append(time, ` ${result.claimed ? "Unproven: " : ""}${title(result)} ${text}. `, result.reason ? result.reason : result.status);
-    log.prepend(item);
+    record(visit, visit.press ? "pressed " + visit.press : "opened the link");
     tick();
   }
 

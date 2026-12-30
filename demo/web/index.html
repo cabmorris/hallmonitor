@@ -24,6 +24,9 @@
     <div class="steps">
       <h2>Watch an agent identify itself, live</h2>
       <p>Send an agent here and see its signed requests arrive. Use one that signs, such as ChatGPT's cloud browser. A person, or an agent that does not sign, shows as <span class="unsigned">unsigned</span>.</p>
+      {{- if .Collector}}
+      <p>The agent's page also loads a script from another site and sends data to it, the way a shop's page calls a fraud check. The pass shows whether the agent signs those requests too.</p>
+      {{- end}}
       <h3>1. Pick a shape for the agent to press</h3>
       <div class="shapes" role="group" aria-label="Shapes">
         {{- range .Shapes}}
@@ -47,6 +50,9 @@
           <div><dt>Arrived</dt><dd data-field="arrived"></dd></div>
           <div><dt>Signed</dt><dd data-field="signed"></dd></div>
           <div><dt>Pressed</dt><dd data-field="press"></dd></div>
+          {{- if .Collector}}
+          <div><dt>Other site</dt><dd data-field="other"></dd></div>
+          {{- end}}
         </dl>
         <p class="stamp" hidden></p>
         <p class="wait">Pick a shape to start.</p>
@@ -113,7 +119,7 @@ hallmonitor-sign keygen -out key.pem</code></pre>
   </section>
 </main>
 <footer>
-  <p>A live test keeps its link, its shape, and the result and time of each request to the link. It is held in memory and deleted after 10 minutes. The demo stores nothing else about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
+  <p>A live test keeps its link, its shape, and the result and time of each request from the link. It is held in memory and deleted after 10 minutes. The demo stores nothing else about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
   <p><a href="https://github.com/cabmorris/hallmonitor">Source code and documentation</a></p>
 </footer>
 </body>

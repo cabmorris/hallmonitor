@@ -29,7 +29,8 @@ func startSite(t *testing.T) (base string, s *site) {
 		t.Fatal(err)
 	}
 	base = "http://" + l.Addr().String()
-	s, err = newSite(base, "")
+	_, port, _ := net.SplitHostPort(l.Addr().String()) // another origin for the same server
+	s, err = newSite(base, "http://localhost:"+port, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,14 +124,17 @@ func TestPageAndRoutes(t *testing.T) {
 }
 
 func TestConfiguration(t *testing.T) {
-	for name, tt := range map[string][2]string{
-		"https without a seed": {"https://demo.example", ""},
-		"short seed":           {"https://demo.example", "c2hvcnQ="},
-		"bad base64":           {"https://demo.example", "?"},
-		"no scheme":            {"demo.example", seed},
-		"path":                 {"https://demo.example/x", seed},
+	for name, tt := range map[string][3]string{
+		"https without a seed": {"https://demo.example", "", ""},
+		"short seed":           {"https://demo.example", "c2hvcnQ=", ""},
+		"bad base64":           {"https://demo.example", "?", ""},
+		"no scheme":            {"demo.example", seed, ""},
+		"path":                 {"https://demo.example/x", seed, ""},
+		"same collector":       {"https://demo.example", seed, "https://DEMO.example"},
+		"http collector":       {"https://demo.example", seed, "http://other.example"},
+		"collector path":       {"https://demo.example", seed, "https://other.example/x"},
 	} {
-		if _, err := newSite(tt[0], tt[1]); err == nil {
+		if _, err := newSite(tt[0], tt[2], tt[1]); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}

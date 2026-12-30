@@ -36,6 +36,13 @@ gc services enable run.googleapis.com cloudbuild.googleapis.com \
 PROJECT_NUMBER="$(gc projects describe "$PROJECT_ID" --format='value(projectNumber)')"
 BASE_URL="${BASE_URL:-https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app}"
 
+# Cloud Run gives a service a second address, on another domain. The live test
+# uses it as the other site. It is not known until the service exists, so the
+# first deploy goes without it.
+COLLECTOR_URL="${COLLECTOR_URL:-$(gc run services describe "$SERVICE" --region="$REGION" \
+  --format='value(status.url)' 2>/dev/null || true)}"
+if [ "$COLLECTOR_URL" = "$BASE_URL" ]; then COLLECTOR_URL=""; fi
+
 echo "Creating service accounts"
 for sa in "$RUN_SA" "$BUILD_SA"; do
   gc iam service-accounts describe "${sa}@${DOMAIN}" >/dev/null 2>&1 ||
@@ -63,7 +70,7 @@ gc run deploy "$SERVICE" \
   --allow-unauthenticated \
   --min-instances=0 --max-instances=1 --concurrency=80 \
   --cpu=1 --memory=512Mi --timeout=15 \
-  --set-env-vars="BASE_URL=${BASE_URL}" \
+  --set-env-vars="BASE_URL=${BASE_URL},COLLECTOR_URL=${COLLECTOR_URL}" \
   --set-secrets="DEMO_AGENT_SEED=${SECRET}:latest"
 
 echo "Checking the live site"
