@@ -340,7 +340,7 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 ## 13. Deferred
 
 - Automatic demo deploys from CI
-- Detection of unsigned bots (a future `Method`; working codename `waldo`)
+- Agents that do not sign (proposed in section 15)
 - Shared cache (Redis) for fleets
 - Exposing per-signature detail in the public API
 - Platform-versus-agent roles if the spec formalizes them (would be an added `Platform *Agent` field)
@@ -351,6 +351,77 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 - [ ] Check whether a newer draft than -01 has been published
 - [ ] Review the signature verification and SSRF guard code by hand
 - [ ] Run the benchmarks on a dedicated machine
+
+## 15. Roadmap: agents that do not sign
+
+**Proposed, for the owner's review. None of this is built, and sections 1 to 12 stay in force until it is approved.**
+
+Hall Monitor is the name of the whole product. Web Bot Auth is the first way it identifies an agent, and not the product itself. Proof and claims stay in this library. Probabilities go in a separate module.
+
+| Layer | Evidence | Answer | Where |
+|---|---|---|---|
+| 1. Signatures | Web Bot Auth | Proof | This library. Built |
+| 2. Published addresses | The request comes from an IP address that the operator publishes for its bot | Proof, weaker than a signature | This library, opt-in |
+| 3. Declared names | The `User-Agent` names a known bot | A claim | This library, in `Claimed` |
+| 4. Detection | Automation traces, network fingerprints, behavior, device signals | A probability, with reasons | A separate module |
+
+### Names
+
+| Part | Name | Change |
+|---|---|---|
+| Product | Hall Monitor | None |
+| Library | `hallmonitor` | None. No package is named after Web Bot Auth, and its code is in `internal/` |
+| Sidecar and headers | `hallmonitor`, `Hallmonitor-*` | None |
+| Identification method | `Result.Method`: `web-bot-auth`, then `published-ip` and `user-agent` | New values. `Method` is an open set |
+| Detection | Hall Monitor Detect: module `hallmonitor-detect`, package `detect` | New. Replaces the codename `waldo` |
+| README, repository description | Describe Hall Monitor by what it reports, and list Web Bot Auth as a method | Reworded when layer 2 ships |
+
+### Result
+
+`Unsigned` becomes `Unknown`. When an address can also prove identity, a request without a signature can be `Verified`, so the old name would be wrong. The set still has three values.
+
+| Status | Meaning |
+|---|---|
+| `Unknown` | Nothing in the request identifies its sender. This never means human |
+| `Unverified` | The request names an agent, and it is not proven |
+| `Verified` | The agent is proven, by the method in `Method` |
+
+- A valid signature wins over an address, and an address wins over a declared name.
+- A request that declares a bot whose operator publishes addresses, but comes from another address, is `Unverified` with a reason code for the mismatch.
+- A signature that fails is `Unverified`, even if the address matches. The caller must be able to see the failure.
+
+### Layer 2: published addresses
+
+- It is opt-in. A caller that trusts `Agent` today trusts a signature, and an address is weaker evidence.
+- The address lists come from the operator's own domain, through the SSRF guard, with the limits of section 6.
+- A list counts only if the operator says that its bot alone uses those addresses. A cloud provider's general ranges prove nothing, because customers use them too.
+- The library must know the client's real address. Behind a proxy, the caller must say which proxies to trust. A wrong setting lets anyone forge an address, so there is no default that reads `X-Forwarded-For`.
+- The registry gains the URL of each list, in a new field that older versions ignore. A wrong list URL could verify the wrong sender, which a wrong name cannot do. Such an entry needs stricter review: the URL must be on a domain that the operator controls.
+
+### Layer 4: Hall Monitor Detect
+
+- It takes a `hallmonitor.Result` and other signals, and returns a score with reasons. It never sets `Agent`, `Claimed` or `Status`.
+- It lives in its own repository. It changes often, needs traffic data, and may need private rules, because published rules help bots avoid them. The library never imports it.
+- It is the only layer that can notice an agent in a person's own browser, which has no signature and an ordinary address.
+- It starts in log-only mode. Verified agents are labeled examples to test with, but agents that sign can behave unlike those that do not. False positives are measured before anyone acts on a score.
+- It handles personal data, which the library does not. It needs its own privacy rules before it stores anything.
+
+### Order
+
+| Step | Contents | Done when |
+|---|---|---|
+| 1 | Test a real signing agent against the demo | The result, and whether third-party requests are signed, are recorded |
+| 2 | Settle the import path. Rename `Unsigned` to `Unknown` in the library, sidecar, demo and docs | Released as v0.3.0, with the retraction of v0.2.0 |
+| 3 | Layers 2 and 3 | Every new reason code has a test, and every new parser has a fuzz target |
+| 4 | Hall Monitor Detect prototype | It reports a measured false positive rate on real traffic |
+
+### Decisions needed
+
+| Decision | Options | Recommendation |
+|---|---|---|
+| Import path | Keep `github.com/cabmorris/hallmonitor`, move to a GitHub organization, or use a domain that the owner holds | A domain, if there is one. The import path is in every user's code, and changing it later breaks them all. A domain keeps working if the repository moves |
+| One agent, two methods | Give an agent one ID for all methods, or one per method | One ID, set in the registry. An agent without a signing key needs an ID that does not depend on a key directory |
+| Detect's license | Open source, private rules with an open engine, or private | Decide after the prototype |
 
 ## References
 
