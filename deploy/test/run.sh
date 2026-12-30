@@ -75,6 +75,12 @@ for target in hallmonitor-proxy:8080 nginx:80 envoy:80 caddy:80 traefik:80; do
 done
 
 admin="http://$(address hallmonitor-proxy 9090)"
+# Ready means that every registry agent's keys have been requested. An agent that
+# does not answer takes 5 seconds.
+for _ in $(seq 60); do
+  curl -fsS -o /dev/null "$admin/readyz" 2>/dev/null && break
+  sleep 0.5
+done
 out="$(curl -sS "$admin/readyz" "$admin/metrics")"
 expect metrics '^ready'
 expect metrics '^hallmonitor_requests_total\{status="verified",reason=""\} [1-9]'
