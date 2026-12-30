@@ -38,8 +38,8 @@ To change or remove your entry, open a pull request or an issue.
 - Do not copy data from Cloudflare Radar or any list with a non-commercial license.
 - Do not edit the key history. It is append-only.
 
-The library logs each `Signature-Agent` URL locally at debug level. It sends
-nothing to this project.
+The library logs each `Signature-Agent` URL locally at debug level. It does not
+send the URLs to this project.
 
 ## Change the code
 
