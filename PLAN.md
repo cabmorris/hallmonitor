@@ -292,21 +292,24 @@ A small web page, hosted on Google Cloud Run, that shows Hall Monitor identifyin
 | Library version | Requires a published version. No `replace` line on `main`, because Cloud Run uploads only the `demo/` folder |
 | Stack | One Go binary. HTML, CSS and JS embedded with `go:embed`. No npm, no frontend framework |
 | CI | Its own job, path-filtered to `demo/**`. A demo failure never blocks library CI |
-| Storage | The app stores nothing and logs no requests. Cloud Run keeps its own request logs, including IP addresses, and the page says so |
+| Storage | The app logs no requests. It stores nothing except live tests: a random code, a shape, and the result and time of each request to the link. They are in memory only and deleted after 10 minutes. Cloud Run keeps its own request logs, including IP addresses, and the page says so |
 
 What the page shows:
 
 | Panel | Endpoint | Behavior | Expected result |
 |---|---|---|---|
+| Live test | `POST /live`, `GET /live/{code}`, `/t/{code}` | The visitor picks a shape and gives an agent the link `/t/{code}`. The agent opens it and presses the shape. The visitor's page polls once a second and shows each request | The agent's status, name, and when it signed and arrived |
 | Your request | `GET /identify` | Identifies the caller's own request | `unsigned` in a browser |
 | Signed request | `POST /demo/signed` | The server signs a request with the demo agent key and sends it to its own `/identify` | `verified`, agent = the demo agent |
 | Tampered request | `POST /demo/tampered` | Same, but the signature covers an `X-Demo-Note` header whose value changes after signing | `unverified`, reason `bad_signature` |
 | Try it yourself | `GET /identify` | Copy-paste `hallmonitor-sign` and curl commands | Whatever the caller sends |
 | Known agents | None | Lists the `yearbook` entries from a copy embedded at build time | Registry contents |
 
-Each endpoint returns the library's `Result` as JSON, in the form that section 3 describes. Each panel shows that JSON and the `Hallmonitor-*` headers the sidecar would set.
+The live test can also send the demo agent through its link, with `POST /live/{code}/demo-agent`. A test keeps its latest 20 requests, and the site keeps 300 tests. The test pages work because the site runs as one instance.
 
-`/identify` never rejects a request. The two `/demo/` endpoints and `/health` are the only other routes besides the page and the key directory. Do not name a route `/healthz`: Cloud Run reserves some paths ending in `z`.
+Each of the other endpoints returns the library's `Result` as JSON, in the form that section 3 describes. Each panel shows that JSON and the `Hallmonitor-*` headers the sidecar would set.
+
+`/identify` and `/t/{code}` never reject a request because of its signature. The endpoints in the table, `/health`, the page's files and the key directory are the only routes. Do not name a route `/healthz`: Cloud Run reserves some paths ending in `z`.
 
 The demo agent:
 - Loads its Ed25519 key from `DEMO_AGENT_SEED`, a base64 32-byte seed. The server refuses to start without it when `BASE_URL` is HTTPS.
@@ -328,7 +331,7 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 | Setting | Value | Reason |
 |---|---|---|
 | Minimum instances | 0 | No cost when idle |
-| Maximum instances | 1 | Limits cost and abuse |
+| Maximum instances | 1 | Limits cost and abuse. Live tests are held in one instance's memory |
 | Concurrency | 80 | The demo calls itself, so an instance must handle more than one request at a time |
 | Runtime service account | Dedicated, with access to one secret only | The demo fetches URLs that strangers supply |
 | Build | `demo/Dockerfile`: multi-stage, static binary, distroless non-root image | Small image, fast start |

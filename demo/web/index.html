@@ -7,6 +7,7 @@
 <title>Hall Monitor demo</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
+<script src="/live.js" defer></script>
 </head>
 <body>
 <header>
@@ -19,7 +20,42 @@
   </dl>
 </header>
 <main>
-  <noscript><p>The three checks below need JavaScript. The curl commands further down work without it.</p></noscript>
+  <section class="stage" id="live" data-base="{{.Base}}">
+    <div class="steps">
+      <h2>Watch an agent identify itself, live</h2>
+      <p>Send an agent here and see its signed requests arrive. Use one that signs, such as ChatGPT's cloud browser. A person, or an agent that does not sign, shows as <span class="unsigned">unsigned</span>.</p>
+      <h3>1. Pick a shape for the agent to press</h3>
+      <div class="shapes" role="group" aria-label="Shapes">
+        {{- range .Shapes}}
+        <button type="button" data-shape="{{.}}" aria-pressed="false"><span class="shape {{.}}" aria-hidden="true"></span>{{.}}</button>
+        {{- end}}
+      </div>
+      <div class="send" hidden>
+        <h3>2. Give this to your agent</h3>
+        <pre class="prompt"></pre>
+        <p class="actions"><button type="button" class="copy">Copy prompt</button> <button type="button" class="demo-agent plain">Send the demo agent instead</button></p>
+        <p><a class="self" target="_blank" rel="noopener">Open the link yourself</a> to see how a person shows up.</p>
+        <p class="clock"></p>
+      </div>
+    </div>
+    <div class="desk">
+      <div class="pass" aria-live="polite">
+        <p class="pass-title">Hall pass</p>
+        <dl>
+          <div><dt>Agent</dt><dd data-field="agent"></dd></div>
+          <div><dt>Run by</dt><dd data-field="operator"></dd></div>
+          <div><dt>Arrived</dt><dd data-field="arrived"></dd></div>
+          <div><dt>Signed</dt><dd data-field="signed"></dd></div>
+          <div><dt>Pressed</dt><dd data-field="press"></dd></div>
+        </dl>
+        <p class="stamp" hidden></p>
+        <p class="wait">Pick a shape to start.</p>
+      </div>
+      <ol class="log" aria-label="Requests in this test"></ol>
+    </div>
+  </section>
+
+  <noscript><p>The live test and the three checks need JavaScript. The curl commands further down work without it.</p></noscript>
 
   <section data-method="GET" data-path="/identify" data-auto>
     <div class="about">
@@ -77,7 +113,7 @@ hallmonitor-sign keygen -out key.pem</code></pre>
   </section>
 </main>
 <footer>
-  <p>This demo stores nothing about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
+  <p>A live test keeps its link, its shape, and the result and time of each request to the link. It is held in memory and deleted after 10 minutes. The demo stores nothing else about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
   <p><a href="https://github.com/cabmorris/hallmonitor">Source code and documentation</a></p>
 </footer>
 </body>
