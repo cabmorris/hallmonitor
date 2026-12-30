@@ -305,11 +305,11 @@ What the page shows:
 | Try it yourself | `GET /identify` | Copy-paste `hallmonitor-sign` and curl commands | Whatever the caller sends |
 | Known agents | None | Lists the `yearbook` entries from a copy embedded at build time | Registry contents |
 
-The live test can also send the demo agent through its link, with `POST /live/{code}/demo-agent`. A test keeps its latest 20 requests, and the site keeps 300 tests. The test pages work because the site runs as one instance.
+The live test can also send the demo agent through its link, with `POST /live/{code}/demo-agent`. With `COLLECTOR_URL`, the agent's page also loads `/c/{code}/{n}/script.js` from a second origin, and the script posts to `/c/{code}/{n}/data` there. The pass shows whether the agent signs those third-party requests. A test keeps its latest 20 requests, and the site keeps 300 tests. The test pages work because the site runs as one instance.
 
 Each of the other endpoints returns the library's `Result` as JSON, in the form that section 3 describes. Each panel shows that JSON and the `Hallmonitor-*` headers the sidecar would set.
 
-`/identify` and `/t/{code}` never reject a request because of its signature. The endpoints in the table, `/health`, the page's files and the key directory are the only routes. Do not name a route `/healthz`: Cloud Run reserves some paths ending in `z`.
+`/identify` and `/t/{code}` never reject a request because of its signature. The endpoints in the table, `/c/` on the second origin, `/health`, the page's files and the key directory are the only routes. Do not name a route `/healthz`: Cloud Run reserves some paths ending in `z`.
 
 The demo agent:
 - Loads its Ed25519 key from `DEMO_AGENT_SEED`, a base64 32-byte seed. The server refuses to start without it when `BASE_URL` is HTTPS.
@@ -322,6 +322,7 @@ Environment:
 |---|---|
 | `PORT` | Listen port. Set by Cloud Run |
 | `BASE_URL` | Public URL. Sets the demo agent's URL and the accepted hostname |
+| `COLLECTOR_URL` | Optional second origin for the same server. `demo/deploy.sh` finds it |
 | `DEMO_AGENT_SEED` | Demo agent key, from Secret Manager |
 
 Local runs: with `BASE_URL=http://localhost:8080`, the demo signs as an `https` agent URL and passes its own keys through `WithStaticKeys`, so no fetch is made and the SSRF guard stays on. The deployed demo does a real directory fetch.

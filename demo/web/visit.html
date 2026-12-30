@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hall Monitor test page</title>
 <link rel="stylesheet" href="/style.css">
+{{- with .Script}}
+<script src="{{.}}" defer></script>
+{{- end}}
 </head>
 <body class="visit">
 <main>

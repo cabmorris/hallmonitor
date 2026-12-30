@@ -33,7 +33,7 @@ func run(ctx context.Context) error {
 	if base == "" {
 		base = "http://localhost:" + port
 	}
-	s, err := newSite(base, os.Getenv("DEMO_AGENT_SEED"))
+	s, err := newSite(base, os.Getenv("COLLECTOR_URL"), os.Getenv("DEMO_AGENT_SEED"))
 	if err != nil {
 		return err
 	}

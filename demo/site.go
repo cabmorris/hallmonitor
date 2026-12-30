@@ -29,11 +29,13 @@ const (
 
 // site is the demo server.
 type site struct {
-	base    *url.URL
-	agent   *agent
-	monitor *hallmonitor.Monitor
-	client  *http.Client
-	page    []byte
+	base *url.URL
+	// collector is a second origin that reaches this site, or nil.
+	collector *url.URL
+	agent     *agent
+	monitor   *hallmonitor.Monitor
+	client    *http.Client
+	page      []byte
 
 	live      *live
 	visitPage *template.Template
@@ -41,27 +43,38 @@ type site struct {
 
 // newSite configures the server for its public URL. With an http URL, which is
 // for local runs, no key is fetched: the library fetches over https only.
-func newSite(baseURL, seed string) (*site, error) {
-	base, err := url.Parse(strings.TrimSuffix(baseURL, "/"))
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" || base.Path != "" || base.RawQuery != "" || base.User != nil {
-		return nil, errors.New("BASE_URL must be an http or https origin")
+//
+// collectorURL is optional. It is a second origin that reaches the same server.
+func newSite(baseURL, collectorURL, seed string) (*site, error) {
+	base, err := parseOrigin(baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("BASE_URL %w", err)
 	}
-	base.Host = strings.ToLower(base.Host)
 	if base.Scheme == "https" && seed == "" {
 		return nil, errors.New("DEMO_AGENT_SEED is required when BASE_URL is https")
 	}
 	s := &site{base: base, live: newLive()}
+	hosts := []string{base.Host}
+	if collectorURL != "" {
+		if s.collector, err = parseOrigin(collectorURL); err != nil {
+			return nil, fmt.Errorf("COLLECTOR_URL %w", err)
+		}
+		if s.collector.Scheme != base.Scheme || s.collector.Host == base.Host {
+			return nil, errors.New("COLLECTOR_URL must have the scheme of BASE_URL and another host")
+		}
+		hosts = append(hosts, s.collector.Host)
+	}
 	if s.agent, err = newAgent(seed, base.Host); err != nil {
 		return nil, err
 	}
 	opts := []hallmonitor.Option{
-		hallmonitor.WithHostnames(base.Host),
+		hallmonitor.WithHostnames(hosts...),
 		hallmonitor.WithFetchTimeout(3 * time.Second),
 	}
 	if base.Scheme == "http" {
 		opts = append(opts, hallmonitor.WithStaticKeys(s.agent.url, s.agent.jwks))
 	}
-	if s.page, err = renderPage(base.String()); err != nil {
+	if s.page, err = renderPage(base.String(), s.collector); err != nil {
 		return nil, err
 	}
 	if s.visitPage, err = template.ParseFS(web, "web/visit.html"); err != nil {
@@ -75,6 +88,15 @@ func newSite(baseURL, seed string) (*site, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return s, nil
+}
+
+func parseOrigin(raw string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSuffix(raw, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+		return nil, errors.New("must be an http or https origin")
+	}
+	u.Host = strings.ToLower(u.Host)
+	return u, nil
 }
 
 func (s *site) close() { s.monitor.Close() }
@@ -98,16 +120,25 @@ func (s *site) handler() http.Handler {
 	mux.HandleFunc("POST /live/{code}/demo-agent", s.sendDemoAgent)
 	mux.HandleFunc("GET /t/{code}", s.visitTest)
 	mux.HandleFunc("POST /t/{code}", s.visitTest)
+	mux.HandleFunc("GET /c/{code}/{from}/script.js", s.collect(kindScript))
+	mux.HandleFunc("POST /c/{code}/{from}/data", s.collect(kindData))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET "+directoryPath, s.agent.serveDirectory(s.base.Host))
 	return secure(mux)
+}
+
+// policy limits a page to its own files, and to one other origin if given.
+func policy(origin string) string {
+	from := strings.TrimSpace("'self' " + origin)
+	return "default-src 'none'; style-src 'self'; script-src " + from + "; connect-src " + from +
+		"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 
 // secure sets headers that keep the page to its own files.
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", policy(""))
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
@@ -183,7 +214,7 @@ type known struct {
 	} `json:"agents"`
 }
 
-func renderPage(base string) ([]byte, error) {
+func renderPage(base string, collector *url.URL) ([]byte, error) {
 	data, err := web.ReadFile("web/agents.json")
 	if err != nil {
 		return nil, err
@@ -216,6 +247,6 @@ func renderPage(base string) ([]byte, error) {
 		return nil, err
 	}
 	var b bytes.Buffer
-	err = t.Execute(&b, map[string]any{"Base": base, "Agents": k.Agents, "Shapes": shapes})
+	err = t.Execute(&b, map[string]any{"Base": base, "Collector": collector, "Agents": k.Agents, "Shapes": shapes})
 	return b.Bytes(), err
 }

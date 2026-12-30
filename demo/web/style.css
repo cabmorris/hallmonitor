@@ -133,7 +133,7 @@ footer { padding-top: 1.5rem; border-top: 1px solid var(--rule); color: var(--so
 .desk { padding: 2rem; border-radius: 6px; background: #17362a; color: #dcebe3; }
 .pass {
   position: relative;
-  min-height: 21rem;
+  min-height: 23rem;
   padding: 1.4rem 1.6rem 1.6rem;
   background: #fbf3d9;
   color: #22301f;
@@ -142,7 +142,7 @@ footer { padding-top: 1.5rem; border-top: 1px solid var(--rule); color: var(--so
 }
 .pass-title { margin: 0 0 0.9rem; padding-bottom: 0.6rem; border-bottom: 3px double #22301f; font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
 .pass dl { margin: 0; }
-.pass dl div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline; padding: 0.42rem 0; border-bottom: 1px solid #cdbf93; }
+.pass dl div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: baseline; padding: 0.42rem 0; border-bottom: 1px solid #cdbf93; }
 .pass dt { font-family: inherit; font-size: 0.85rem; color: #5e5a3c; }
 .pass dd { min-height: 1.55em; margin: 0; font-family: var(--mono); font-size: 0.95rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .pass [data-field="agent"] { font-size: 1.2rem; font-weight: 700; }

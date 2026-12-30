@@ -123,7 +123,7 @@ func TestLiveIsDeletedAndLimited(t *testing.T) {
 			t.Fatal("the test was not deleted")
 		}
 	}
-	if l.add(code, visit{}) {
+	if l.add(code, visit{}) != 0 {
 		t.Error("a deleted test took a visit")
 	}
 
@@ -176,11 +176,44 @@ func TestDemoAgent(t *testing.T) {
 		t.Fatalf("got %d %s", resp.StatusCode, body)
 	}
 	v := readTest(t, base, got.Code).Visits
-	if len(v) != 2 || v[0].Press != "" || v[1].Press != "leaf" || v[1].Result.Agent == nil || v[1].Result.Agent.ID != s.agent.url {
-		t.Errorf("got %+v", v)
+	if len(v) != 4 || v[0].Press != "" || v[1].Press != "leaf" || v[2].Kind != kindScript || v[3].Kind != kindData || v[2].From != 1 || v[3].From != 1 {
+		t.Fatalf("got %+v", v)
+	}
+	for _, x := range v {
+		if x.Result.Agent == nil || x.Result.Agent.ID != s.agent.url {
+			t.Errorf("got %+v", x)
+		}
 	}
 	if resp, _ := call(t, "POST", base+"/live/none/demo-agent"); resp.StatusCode != 404 {
 		t.Errorf("got %d", resp.StatusCode)
+	}
+}
+
+func TestCollector(t *testing.T) {
+	base, s := startSite(t)
+	code := startTest(t, base, "star").Code
+	resp, body := call(t, "GET", base+"/t/"+code)
+	script := s.collector.String() + "/c/" + code + "/1/script.js"
+	if !strings.Contains(body, script) || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src 'self' "+s.collector.String()+";") {
+		t.Errorf("got %v %s", resp.Header, body)
+	}
+	if resp, _ := call(t, "GET", script); resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") {
+		t.Errorf("script: got %d", resp.StatusCode)
+	}
+	if resp, _ := call(t, "POST", s.collector.String()+"/c/"+code+"/1/data"); resp.StatusCode != 204 {
+		t.Errorf("data: got %d", resp.StatusCode)
+	}
+	v := readTest(t, base, code).Visits
+	if len(v) != 3 || v[1].Kind != kindScript || v[2].Kind != kindData || v[2].From != 1 || v[2].Result.Status != hallmonitor.Unsigned {
+		t.Errorf("got %+v", v)
+	}
+	for _, u := range []string{base + "/c/" + code + "/1/script.js", s.collector.String() + "/c/none/1/script.js", s.collector.String() + "/c/" + code + "/x/script.js"} {
+		if resp, _ := call(t, "GET", u); resp.StatusCode != 404 {
+			t.Errorf("%s: got %d", u, resp.StatusCode)
+		}
+	}
+	if resp, _ := call(t, "GET", base+"/"); strings.Contains(resp.Header.Get("Content-Security-Policy"), s.collector.Host) {
+		t.Error("the home page allows the other origin")
 	}
 }
 
@@ -195,7 +228,7 @@ func TestVisitPageEscapes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if body, _ := io.ReadAll(resp.Body); strings.Contains(string(body), "<script") {
+	if body, _ := io.ReadAll(resp.Body); strings.Contains(string(body), `"><script>`) {
 		t.Errorf("got %s", body)
 	}
 }
