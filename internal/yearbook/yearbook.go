@@ -103,8 +103,62 @@ func Parse(data []byte) (*File, error) {
 	return f, nil
 }
 
+// Entry is what the library uses from an agent's entry.
+type Entry struct {
+	URL      canon.URL
+	Name     string
+	Operator string
+}
+
+// Entries reads agents.json for the library, which can be older than the file.
+// It ignores fields it does not know and skips entries it cannot use, so that
+// the format can grow. Parse is the strict check for the repository.
+func Entries(data []byte) ([]Entry, error) {
+	if len(data) > maxSize {
+		return nil, errors.New("yearbook: file too large")
+	}
+	var f struct {
+		Version int               `json:"version"`
+		Agents  []json.RawMessage `json:"agents"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("yearbook: %w", err)
+	}
+	if f.Version != version {
+		return nil, fmt.Errorf("yearbook: unsupported version %d", f.Version)
+	}
+	if len(f.Agents) > maxAgents {
+		return nil, errors.New("yearbook: too many agents")
+	}
+	out := make([]Entry, 0, len(f.Agents))
+	seen := make(map[string]bool, len(f.Agents))
+	for _, raw := range f.Agents {
+		var a struct {
+			URL      string `json:"url"`
+			Name     string `json:"name"`
+			Operator string `json:"operator"`
+		}
+		if json.Unmarshal(raw, &a) != nil || !validName(a.Name) || !validName(a.Operator) {
+			continue
+		}
+		u, ok := canonical(a.URL)
+		if !ok || seen[u.ID] {
+			continue
+		}
+		seen[u.ID] = true
+		out = append(out, Entry{u, a.Name, a.Operator})
+	}
+	return out, nil
+}
+
+// canonical parses a URL that must be in canonical form, without a query.
+func canonical(s string) (canon.URL, bool) {
+	u, err := canon.Parse(s)
+	return u, err == nil && u.Key == s && u.ID == s
+}
+
 func (a *Agent) validate() error {
-	if u, err := canon.Parse(a.URL); err != nil || u.Key != a.URL || u.ID != a.URL {
+	if _, ok := canonical(a.URL); !ok {
 		return errors.New("the URL must be canonical and have no query")
 	}
 	for _, s := range []string{a.Name, a.Operator} {

@@ -40,13 +40,16 @@ not apply.
 | `Hallmonitor-Status` | `unsigned`, `unverified` or `verified` |
 | `Hallmonitor-Method` | How the request was identified. Now always `web-bot-auth` |
 | `Hallmonitor-Reason` | Why the status is `unverified` |
-| `Hallmonitor-Agent-Id` | The agent. An opaque string |
+| `Hallmonitor-Agent-Id` | The agent that sent the request. Set only when `verified` |
 | `Hallmonitor-Agent-Name` | The agent's name in the registry |
 | `Hallmonitor-Agent-Operator` | Who runs the agent, from the registry |
-| `Hallmonitor-Agent-Listed` | `true` if the agent is in the registry |
+| `Hallmonitor-Agent-Listed` | `true` or `false`: whether the agent is in the registry |
+| `Hallmonitor-Claimed-Agent-Id` | The agent that an `unverified` request names. Not proven |
 
 - `unsigned` means unknown. The sender can be a person or a bot that does not sign.
-- With `unverified`, the agent is only a claim. Anyone can name any agent.
+- The `Hallmonitor-Agent-*` headers have a value only when the sender is proven.
+- Use `Hallmonitor-Claimed-Agent-Id` only in logs and metrics. Anyone can name any agent.
+- [Recognize an agent](../../README.md#recognize-an-agent) by its ID, not by its name.
 - `Hallmonitor-Reason` and `Hallmonitor-Method` can gain values. Handle ones you do not know.
 - If the status header is absent, the sidecar did not see the request.
 
@@ -64,19 +67,22 @@ A flag wins over its variable.
 | `-listen` | `:8080` | Address for requests |
 | `-admin-listen` | `:9090` | Address for health checks and metrics. Keep it private |
 | `-upstream` | | Upstream URL. Required in `proxy` mode |
-| `-hostnames` | any | Comma-separated hosts that signatures may be made for |
+| `-hostnames` | | Comma-separated hosts that you serve, or `*` for any. Required |
 | `-trust-forwarded-host` | `false` | Read the host from `X-Forwarded-Host`. `proxy` mode only |
 | `-registry-only` | `false` | Verify only agents in the registry |
+| `-registry-updates` | `true` | Download new versions of the registry at startup and about once a day |
 | `-max-validity` | `24h` | Longest accepted signature lifetime |
 | `-fetch-timeout` | `1s` | Longest wait for keys that are not cached |
 | `-cache-file` | | File that keeps the key cache between runs |
 | `-static-keys` | | Comma-separated `agentURL=file` pairs of key sets that are never fetched |
 | `-log-level` | `info` | `debug` logs each signature, without its value |
 
-Set `-hostnames`. It stops a signature made for another site from being replayed
-to yours.
+`-hostnames` stops a signature made for another site from being replayed to
+yours. Use `*` only if the proxy in front rejects requests for hosts that you do
+not serve.
 
-The sidecar needs outbound HTTPS to fetch agents' keys.
+The sidecar needs outbound HTTPS to fetch agents' keys, and to
+`raw.githubusercontent.com` for registry updates.
 
 ## Health and metrics
 

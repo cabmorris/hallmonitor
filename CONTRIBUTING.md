@@ -18,6 +18,9 @@ domain that serves its keys.
 
 4. Open a pull request with the changes to `yearbook/`.
 
+A maintainer checks that the name and operator match the domain before merging.
+Installed copies of Hall Monitor get the new entry within about a day.
+
 The evidence is a public page on your site that describes the agent. CI fetches
 your directory again and fails if any key in it did not sign the response.
 
@@ -35,8 +38,8 @@ To change or remove your entry, open a pull request or an issue.
 - Do not copy data from Cloudflare Radar or any list with a non-commercial license.
 - Do not edit the key history. It is append-only.
 
-The library logs each `Signature-Agent` URL locally at debug level. It sends
-nothing to this project.
+The library logs each `Signature-Agent` URL locally at debug level. It does not
+send the URLs to this project.
 
 ## Change the code
 

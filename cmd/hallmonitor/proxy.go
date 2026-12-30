@@ -17,7 +17,7 @@ type resultKey struct{}
 
 // newProxy returns a reverse proxy that adds the Hallmonitor-* headers and
 // otherwise changes as little as it can.
-func newProxy(id *hallmonitor.Identifier, upstream *url.URL, m *metrics, log *slog.Logger) http.Handler {
+func newProxy(monitor *hallmonitor.Monitor, upstream *url.URL, m *metrics, log *slog.Logger) http.Handler {
 	transport := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:     true,
@@ -57,7 +57,7 @@ func newProxy(id *hallmonitor.Identifier, upstream *url.URL, m *metrics, log *sl
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		res := m.identify(id, r)
+		res := m.identify(monitor, r)
 		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), resultKey{}, res)))
 	})
 }

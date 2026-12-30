@@ -82,55 +82,67 @@ func newFetcher(g *guard, now func() time.Time) *fetcher {
 	}}
 }
 
-// fetch requests u. The deadline of ctx bounds the whole exchange, including
-// reading the body.
-func (f *fetcher) fetch(ctx context.Context, u canon.URL) (*fetched, error) {
-	target, err := url.Parse(u.Fetch)
+// get requests an https URL and returns a body of at most maxSize bytes. The
+// deadline of ctx bounds the whole exchange, including reading the body.
+func (f *fetcher) get(ctx context.Context, rawURL, accept string, maxSize int64) (http.Header, []byte, error) {
+	target, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, &fetchError{err: err}
+		return nil, nil, &fetchError{err: err}
 	}
 	if !strings.EqualFold(target.Scheme, "https") || target.User != nil {
-		return nil, &fetchError{err: errors.New("agent URL is not https")}
+		return nil, nil, &fetchError{err: errors.New("the URL is not https")}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return nil, &fetchError{err: err}
+		return nil, nil, &fetchError{err: err}
 	}
-	req.Header.Set("Accept", mediaType+", application/json;q=0.9")
+	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", "hallmonitor")
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return nil, &fetchError{err: err}
+		return nil, nil, &fetchError{err: err}
 	}
 	defer resp.Body.Close()
-	now := f.now()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &fetchError{
+		return nil, nil, &fetchError{
 			err:        fmt.Errorf("status %d", resp.StatusCode),
-			retryAfter: retryAfter(resp.Header.Get("Retry-After"), now),
+			retryAfter: retryAfter(resp.Header.Get("Retry-After"), f.now()),
 		}
 	}
 	// No coding was offered, so none should be used. Refusing one means the
 	// size limit below is on decoded bytes, with nothing left to expand.
 	if ce := resp.Header.Get("Content-Encoding"); ce != "" && !strings.EqualFold(ce, "identity") {
-		return nil, &fetchError{err: errors.New("unexpected content encoding")}
+		return nil, nil, &fetchError{err: errors.New("unexpected content encoding")}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if err != nil {
+		return nil, nil, &fetchError{err: err}
+	}
+	if int64(len(body)) > maxSize {
+		return nil, nil, &fetchError{err: errors.New("the response is too large")}
+	}
+	return resp.Header, body, nil
+}
+
+// fetch requests u's key directory.
+func (f *fetcher) fetch(ctx context.Context, u canon.URL) (*fetched, error) {
+	header, body, err := f.get(ctx, u.Fetch, mediaType+", application/json;q=0.9", jwk.MaxSize)
+	if err != nil {
+		return nil, err
 	}
 	if isWellKnown(u.ID) {
-		if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || mt != mediaType {
+		if mt, _, err := mime.ParseMediaType(header.Get("Content-Type")); err != nil || mt != mediaType {
 			return nil, &fetchError{err: errors.New("wrong media type for the well-known path")}
 		}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, jwk.MaxSize+1))
+	keys, err := jwk.ParseSet(body)
 	if err != nil {
 		return nil, &fetchError{err: err}
 	}
-	keys, err := jwk.ParseSet(body) // rejects a body over jwk.MaxSize
-	if err != nil {
-		return nil, &fetchError{err: err}
-	}
+	now := f.now()
 	out := &fetched{keys: keys}
-	out.ttl, out.noStore = lifetime(resp.Header, now)
-	out.proven, out.signed = prove(resp.Header, authority(u), body, keys, now)
+	out.ttl, out.noStore = lifetime(header, now)
+	out.proven, out.signed = prove(header, authority(u), body, keys, now)
 	return out, nil
 }
 

@@ -46,6 +46,8 @@ type Config struct {
 	// Pinned agents are loaded at startup, refreshed without traffic and never
 	// evicted.
 	Pinned []canon.URL
+	// Registry replaces Pinned when a newer list is downloaded.
+	Registry Registry
 	// PinnedOnly refuses to fetch any other agent's keys.
 	PinnedOnly bool
 	// InlineTimeout limits a fetch that a request waits for. The default is 1s.
@@ -67,7 +69,6 @@ type Directory struct {
 	maxAgents  int
 
 	entries sync.Map // agent URL key to *entry
-	pinned  []*entry
 	flights singleflight.Group
 	limits  limits
 	ready   chan struct{}
@@ -78,6 +79,7 @@ type Directory struct {
 	wg     sync.WaitGroup
 
 	mu       sync.Mutex // guards the fields below and entry creation
+	pinned   []*entry
 	unpinned int
 	closed   bool
 }
@@ -85,7 +87,7 @@ type Directory struct {
 // entry is one agent URL.
 type entry struct {
 	url    canon.URL
-	pinned bool
+	pinned atomic.Bool
 	keys   atomic.Pointer[keySet] // nil until a fetch succeeds
 	used   atomic.Int64           // Unix seconds of the last lookup
 
@@ -113,6 +115,9 @@ func (s *keySet) usable(now time.Time) bool {
 func New(c Config) *Directory {
 	d := newDirectory(c, newGuard(), time.Now)
 	d.start()
+	if c.Registry.URL != "" && d.begin() {
+		go d.followRegistry(c.Registry)
+	}
 	return d
 }
 
@@ -135,14 +140,7 @@ func newDirectory(c Config, g *guard, now func() time.Time) *Directory {
 		d.log = slog.New(slog.DiscardHandler)
 	}
 	d.ctx, d.cancel = context.WithCancel(context.Background())
-	for _, u := range c.Pinned {
-		if _, ok := d.entries.Load(u.Key); ok {
-			continue
-		}
-		e := &entry{url: u, pinned: true}
-		d.entries.Store(u.Key, e)
-		d.pinned = append(d.pinned, e)
-	}
+	d.pin(c.Pinned)
 	d.loadSnapshot()
 	return d
 }
@@ -215,11 +213,10 @@ func (d *Directory) entry(key string) *entry {
 func (d *Directory) Lookup(ctx context.Context, agent canon.URL, keyID string) *jwk.Key {
 	now := d.now()
 	e := d.entry(agent.Key)
-	if e == nil {
-		if d.pinnedOnly {
-			return nil
-		}
-	} else {
+	if d.pinnedOnly && (e == nil || !e.pinned.Load()) {
+		return nil
+	}
+	if e != nil {
 		if s := now.Unix(); e.used.Load() != s {
 			e.used.Store(s)
 		}
@@ -295,9 +292,10 @@ func (d *Directory) refresh(e *entry) error {
 // refreshPinned refreshes every pinned entry that is due and waits for the
 // fetches to end.
 func (d *Directory) refreshPinned() {
+	pinned := d.pinnedEntries()
 	work := make(chan *entry)
 	var wg sync.WaitGroup
-	for range min(preloadWorkers, len(d.pinned)) {
+	for range min(preloadWorkers, len(pinned)) {
 		wg.Go(func() {
 			for e := range work {
 				// Another fetch may hold the limit for this host.
@@ -313,7 +311,7 @@ func (d *Directory) refreshPinned() {
 	}
 	now := d.now()
 send:
-	for _, e := range d.pinned {
+	for _, e := range pinned {
 		if !e.due(now) {
 			continue
 		}
@@ -364,7 +362,7 @@ func (d *Directory) fetch(u canon.URL, timeout time.Duration) (*keySet, error) {
 		e.failures++
 		e.nextTry = now.Add(e.retryDelay(err, now))
 		level := slog.LevelDebug // anyone can name an agent URL that fails
-		if e.pinned {
+		if e.pinned.Load() {
 			level = slog.LevelWarn
 		}
 		d.log.LogAttrs(d.ctx, level, "directory fetch failed",
@@ -429,7 +427,7 @@ func (d *Directory) ensure(u canon.URL, now time.Time) *entry {
 	if d.unpinned >= d.maxAgents {
 		var oldest *entry
 		d.entries.Range(func(_, v any) bool {
-			if e := v.(*entry); !e.pinned && (oldest == nil || e.used.Load() < oldest.used.Load()) {
+			if e := v.(*entry); !e.pinned.Load() && (oldest == nil || e.used.Load() < oldest.used.Load()) {
 				oldest = e
 			}
 			return true

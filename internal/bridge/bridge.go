@@ -4,9 +4,14 @@
 package bridge
 
 // Ready returns a channel that is closed once the registry's key directories
-// have been requested. Its argument is a *hallmonitor.Identifier.
+// have been requested. Its argument is a *hallmonitor.Monitor.
 var Ready func(identifier any) <-chan struct{}
 
-// Registry is the registry file that New reads. Tests replace it, so that they
+// RegistryURL is where a Monitor downloads newer versions of the registry. It is
+// the repository's main branch, so merging a change publishes it. Tests empty
+// it.
+var RegistryURL = "https://raw.githubusercontent.com/cabmorris/hallmonitor/main/yearbook/agents.json"
+
+// Registry is the built-in registry file that New reads. Tests replace it, so that they
 // make no network calls.
 var Registry []byte

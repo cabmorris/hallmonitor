@@ -7,7 +7,7 @@ Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. I
 - Identification only. No allow, deny, rate limiting or policy code anywhere in the repo.
 - Middleware and the sidecar never reject a request because of a signature. They annotate and pass through.
 - Requests without a Web Bot Auth signature are `Unsigned`, which means unknown. Never label them human.
-- On `Unverified`, the agent is a claim. Docs and UI must never present it as proven.
+- On `Unverified`, the agent is a claim. It goes in `Result.Claimed`, never in `Result.Agent`. Docs and UI must never present it as proven.
 
 ## Public API rules
 
@@ -15,9 +15,9 @@ Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. I
 - All protocol code goes in `internal/`.
 - `Status` has exactly three values. Never add a fourth. New nuance becomes a `Reason` code.
 - `Reason` and `Method` are open sets. Document that callers must handle unknown values.
-- `Agent.ID` is opaque. Do not document its URL structure as a contract.
+- `Agent.ID` is opaque. Do not document its URL structure as a contract. The same agent URL must give the same ID in every version.
 - Configuration uses functional options. No exported config structs with required fields.
-- Every change to the public API must be additive.
+- Once people use Hall Monitor in production, every change to the public API must be additive. Until then, fix the shape first and release it as a new minor version.
 
 ## Code rules
 
@@ -48,6 +48,8 @@ Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. I
 
 - Every `yearbook` entry must come from data fetched from the agent's own domain, with provenance recorded.
 - Never import data from Cloudflare Radar or any other non-commercial-licensed source.
+- Installed versions download `yearbook/agents.json` from `main`. Never make a change that an older version cannot read: add fields, but do not rename, remove or change the meaning of `version`, `url`, `name` and `operator`. An incompatible format goes in a new file.
+- The library uses only names and URLs from the registry. It must never take keys from it.
 - Passive discovery stays local by default. Anything sent off the host must be opt-in.
 
 ## Demo rules

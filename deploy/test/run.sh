@@ -42,7 +42,7 @@ for target in hallmonitor-proxy:8080 nginx:80 envoy:80 caddy:80 traefik:80; do
     sleep 0.5
   done
 
-  out="$(curl -sS -H 'Host: site.example' -H 'Hallmonitor-Status: verified' -H 'Hallmonitor-Agent-Id: forged' -H 'Hallmonitor_Status: forged' "$url")"
+  out="$(curl -sS -H 'Host: site.example' -H 'Hallmonitor-Status: verified' -H 'Hallmonitor-Agent-Id: forged' -H 'Hallmonitor-Claimed-Agent-Id: forged' -H 'Hallmonitor_Status: forged' "$url")"
   expect "$name unsigned" '^Hallmonitor-Status: unsigned'
   reject "$name unsigned" 'forged|Hallmonitor-Status: verified|X-Original-'
 
@@ -62,6 +62,8 @@ for target in hallmonitor-proxy:8080 nginx:80 envoy:80 caddy:80 traefik:80; do
   expect "$name tampered" '^HTTP/1.1 200'
   expect "$name tampered" '^Hallmonitor-Status: unverified'
   expect "$name tampered" '^Hallmonitor-Reason: bad_signature'
+  expect "$name tampered" '^Hallmonitor-Claimed-Agent-Id: https://agent.example/keys'
+  reject "$name tampered" '^Hallmonitor-Agent-Id: https'
 
   out="$(curl -sS -i -X POST --data body -H 'Host: site.example' "$url")"
   expect "$name with a body" '^HTTP/1.1 200'
@@ -88,7 +90,7 @@ expect metrics '^hallmonitor_requests_total\{status="verified",reason=""\} [1-9]
 # With Hall Monitor down, requests still arrive, and forged headers do not.
 compose stop --timeout 1 hallmonitor-nginx hallmonitor-envoy >/dev/null 2>&1
 for name in nginx envoy; do
-  out="$(curl -sS -i -H 'Host: site.example' -H 'Hallmonitor-Status: verified' -H 'Hallmonitor_Status: verified' "http://$(address "$name" 80)/")"
+  out="$(curl -sS -i -H 'Host: site.example' -H 'Hallmonitor-Status: verified' -H 'Hallmonitor_Status: verified' -H 'Hallmonitor-Claimed-Agent-Id: forged' "http://$(address "$name" 80)/")"
   expect "$name without Hall Monitor" '^HTTP/1.1 200'
   reject "$name without Hall Monitor" '^Hallmonitor[-_]'
   echo "done $name without Hall Monitor"
