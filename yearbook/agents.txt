@@ -1,20 +1,37 @@
 # Agents that publish Web Bot Auth keys, by their key directory.
 # agents.json has their names and provenance. cmd/attendance writes both files.
 https://agent.bot.goog/.well-known/http-message-signatures-directory
+https://agent.rtrvr.ai/.well-known/http-message-signatures-directory
 https://ahrefs.com/.well-known/http-message-signatures-directory
 https://api.anchorbrowser.io/.well-known/http-message-signatures-directory
 https://api.apify.com/.well-known/http-message-signatures-directory
+https://api.cursor.com/.well-known/http-message-signatures-directory
 https://api.firecrawl.dev/.well-known/http-message-signatures-directory
 https://api.manus.ai/.well-known/http-message-signatures-directory
 https://api.manus.im/.well-known/http-message-signatures-directory
 https://assistbot.duckduckgo.com/.well-known/http-message-signatures-directory
+https://bird.naver.com/.well-known/http-message-signatures-directory
 https://bot.duckduckgo.com/.well-known/http-message-signatures-directory
+https://bot.naver.com/.well-known/http-message-signatures-directory
+https://bot.nekuda.ai/.well-known/http-message-signatures-directory
+https://bot.peec.ai/.well-known/http-message-signatures-directory
+https://builtwith.com/.well-known/http-message-signatures-directory
 https://chatgpt.com/.well-known/http-message-signatures-directory
 https://cloudsurf.shopify.io/.well-known/http-message-signatures-directory
+https://content-ai-crawler.adobe.io/.well-known/http-message-signatures-directory
+https://crawler.exa.ai/.well-known/http-message-signatures-directory
+https://cursorusercontent.com/.well-known/http-message-signatures-directory
+https://exaconnect.crawler.exa.ai/.well-known/http-message-signatures-directory
+https://exauser-images.crawler.exa.ai/.well-known/http-message-signatures-directory
+https://exauser.crawler.exa.ai/.well-known/http-message-signatures-directory
 https://hark.com/.well-known/http-message-signatures-directory
+https://images.crawler.exa.ai/.well-known/http-message-signatures-directory
 https://muse.ai/.well-known/http-message-signatures-directory
 https://r.jina.ai/.well-known/http-message-signatures-directory
 https://search.bot.kernel.sh/.well-known/http-message-signatures-directory
+https://serpapi.com/.well-known/http-message-signatures-directory
+https://shap-user.parallel.ai/.well-known/http-message-signatures-directory
+https://shapbot.parallel.ai/.well-known/http-message-signatures-directory
 https://web-bot-auth.cloudflare-browser-rendering-085.workers.dev/.well-known/http-message-signatures-directory
 https://www.browserbase.com/.well-known/http-message-signatures-directory
 https://www.genspark.ai/.well-known/http-message-signatures-directory
