@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cabmorris/hallmonitor"
 )
 
 var seed = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -52,29 +54,28 @@ func call(t *testing.T, method, url string) (*http.Response, string) {
 func TestPanels(t *testing.T) {
 	base := start(t)
 	agentURL := "https" + strings.TrimPrefix(base, "http") + directoryPath
-	for _, tt := range []struct{ method, path, status, reason, agent string }{
-		{"GET", "/identify", "unsigned", "", ""},
-		{"POST", "/demo/signed", "verified", "", agentURL},
-		{"POST", "/demo/tampered", "unverified", "bad_signature", agentURL},
+	for _, tt := range []struct{ method, path, status, reason, agent, claimed string }{
+		{"GET", "/identify", "unsigned", "", "", ""},
+		{"POST", "/demo/signed", "verified", "", agentURL, ""},
+		{"POST", "/demo/tampered", "unverified", "bad_signature", "", agentURL},
 	} {
 		resp, body := call(t, tt.method, base+tt.path)
-		var got result
+		var got hallmonitor.Result
 		if err := json.Unmarshal([]byte(body), &got); err != nil {
 			t.Fatalf("%s: %v: %s", tt.path, err, body)
 		}
-		id := ""
-		if got.Agent != nil {
-			id = got.Agent.ID
-		}
-		if resp.StatusCode != 200 || got.Status != tt.status || got.Reason != tt.reason || id != tt.agent {
+		if resp.StatusCode != 200 || got.Status.String() != tt.status || got.Reason != tt.reason ||
+			agentID(got.Agent) != tt.agent || agentID(got.Claimed) != tt.claimed {
 			t.Errorf("%s: got %d %s", tt.path, resp.StatusCode, body)
 		}
-		for _, key := range []string{`"status"`, `"method"`, `"reason"`, `"agent"`} {
-			if !strings.Contains(body, key) {
-				t.Errorf("%s: the reply lacks %s", tt.path, key)
-			}
-		}
 	}
+}
+
+func agentID(a *hallmonitor.Agent) string {
+	if a == nil {
+		return ""
+	}
+	return a.ID
 }
 
 // Unlisted agents and bad input are reported, never rejected.
@@ -88,8 +89,8 @@ func TestIdentifyNeverRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	var got result
-	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || resp.StatusCode != 200 || got.Status != "unverified" || got.Agent != nil {
+	var got hallmonitor.Result
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil || resp.StatusCode != 200 || got.Status != hallmonitor.Unverified || got.Agent != nil || got.Claimed != nil {
 		t.Errorf("got %d %+v, %v", resp.StatusCode, got, err)
 	}
 }
@@ -97,7 +98,7 @@ func TestIdentifyNeverRejects(t *testing.T) {
 func TestPageAndRoutes(t *testing.T) {
 	base := start(t)
 	resp, body := call(t, "GET", base+"/")
-	if resp.StatusCode != 200 || !strings.Contains(body, "curl "+base+"/identify") || !strings.Contains(body, "chatgpt.com") {
+	if resp.StatusCode != 200 || !strings.Contains(body, "curl "+base+"/identify") || !strings.Contains(body, "chatgpt.com") || !strings.Contains(body, "muse.ai") {
 		t.Errorf("page: got %d", resp.StatusCode)
 	}
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {

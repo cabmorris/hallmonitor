@@ -304,7 +304,7 @@ What the page shows:
 | Try it yourself | `GET /identify` | Copy-paste `hallmonitor-sign` and curl commands | Whatever the caller sends |
 | Known agents | None | Lists the `yearbook` entries from a copy embedded at build time | Registry contents |
 
-Each endpoint returns the result as JSON: `{"status","method","reason","agent":{"id","name","operator","listed"}}`. Each panel shows that JSON and the `Hallmonitor-*` headers the sidecar would set.
+Each endpoint returns the library's `Result` as JSON, in the form that section 3 describes. Each panel shows that JSON and the `Hallmonitor-*` headers the sidecar would set.
 
 `/identify` never rejects a request. The two `/demo/` endpoints and `/health` are the only other routes besides the page and the key directory. Do not name a route `/healthz`: Cloud Run reserves some paths ending in `z`.
 
