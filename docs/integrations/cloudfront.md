@@ -20,3 +20,8 @@ managed cache policy `CachingDisabled` there.
 
 An origin that needs its own `Host`, such as a Lambda function URL, cannot use
 this setup.
+
+To use `HALLMONITOR_PUBLISHED_ADDRESSES`, set `HALLMONITOR_TRUSTED_PROXIES` to
+CloudFront's origin-facing addresses, and to those of any load balancer between it
+and the sidecar. CloudFront appends the client's address to `X-Forwarded-For`. AWS
+publishes its addresses and changes them from time to time.

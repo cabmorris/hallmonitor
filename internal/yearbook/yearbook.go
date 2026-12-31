@@ -1,8 +1,9 @@
 // Package yearbook reads and writes the registry of known agents.
 //
-// The registry is two files. agents.txt lists the directory URLs in the format
-// of draft-meunier-webbotauth-registry-04 section 4.2, for other tools.
-// agents.json holds the same agents with their names and provenance.
+// The registry is two files. agents.json holds the agents with their names and
+// provenance: those that sign are in agents, and those that only name themselves
+// are in named_agents. agents.txt lists the directory URLs of agents in
+// the format of draft-meunier-webbotauth-registry-04 section 4.2, for other tools.
 package yearbook
 
 import (
@@ -46,6 +47,22 @@ const (
 type File struct {
 	Version int     `json:"version"`
 	Agents  []Agent `json:"agents"`
+	// NamedAgents publish no keys. Versions before 0.3 ignore them, and would try
+	// to fetch keys for them if they were in Agents.
+	NamedAgents []NamedAgent `json:"named_agents,omitempty"`
+}
+
+// NamedAgent is an agent that is known by its User-Agent. Without Addresses, it
+// can only be a claim.
+type NamedAgent struct {
+	ID        string `json:"id"` // the operator's domain, a slash and UserAgent
+	Name      string `json:"name"`
+	Operator  string `json:"operator"`
+	UserAgent string `json:"user_agent"`          // the product token, such as ExampleBot
+	Addresses string `json:"addresses,omitempty"` // the URL of the operator's address list
+	Source    string `json:"source"`
+	Evidence  string `json:"evidence"` // the operator's page that gives UserAgent and Addresses
+	FirstSeen string `json:"first_seen"`
 }
 
 // Agent is one registry entry. Dates are UTC, as YYYY-MM-DD.
@@ -60,6 +77,13 @@ type Agent struct {
 	Keys      []string `json:"keys"`       // thumbprints in the last fetch, sorted
 	// History is append-only.
 	History []KeyChange `json:"history"`
+
+	// ID is set only for an agent that was in NamedAgents before it published
+	// keys, so that it keeps the ID it had. The ID is otherwise URL.
+	ID string `json:"id,omitempty"`
+	// UserAgent and Addresses are as in NamedAgent.
+	UserAgent string `json:"user_agent,omitempty"`
+	Addresses string `json:"addresses,omitempty"`
 }
 
 // KeyChange records a key that appeared in or left a directory.
@@ -86,28 +110,49 @@ func Parse(data []byte) (*File, error) {
 	if f.Version != version {
 		return nil, fmt.Errorf("yearbook: unsupported version %d", f.Version)
 	}
-	if len(f.Agents) > maxAgents {
+	if len(f.Agents)+len(f.NamedAgents) > maxAgents {
 		return nil, errors.New("yearbook: too many agents")
 	}
-	seen := make(map[string]bool, len(f.Agents))
+	seen := make(map[string]bool, len(f.Agents)+len(f.NamedAgents))
+	once := func(kind, s string) error {
+		if s == "" {
+			return nil
+		}
+		if seen[kind+s] {
+			return fmt.Errorf("yearbook: %q is listed twice", s)
+		}
+		seen[kind+s] = true
+		return nil
+	}
 	for i := range f.Agents {
 		a := &f.Agents[i]
 		if err := a.validate(); err != nil {
 			return nil, fmt.Errorf("yearbook: %q: %w", a.URL, err)
 		}
-		if seen[a.URL] {
-			return nil, fmt.Errorf("yearbook: %q is listed twice", a.URL)
+		if err := errors.Join(once("id ", a.URL), once("id ", a.ID), once("user agent ", a.UserAgent)); err != nil {
+			return nil, err
 		}
-		seen[a.URL] = true
+	}
+	for i := range f.NamedAgents {
+		a := &f.NamedAgents[i]
+		if err := a.validate(); err != nil {
+			return nil, fmt.Errorf("yearbook: %q: %w", a.ID, err)
+		}
+		if err := errors.Join(once("id ", a.ID), once("user agent ", a.UserAgent)); err != nil {
+			return nil, err
+		}
 	}
 	return f, nil
 }
 
 // Entry is what the library uses from an agent's entry.
 type Entry struct {
-	URL      canon.URL
-	Name     string
-	Operator string
+	URL       canon.URL // the zero value for an agent that publishes no keys
+	ID        string
+	Name      string
+	Operator  string
+	UserAgent string // empty if the agent is known only by its signature
+	Addresses string // empty if the operator publishes no list
 }
 
 // Entries reads agents.json for the library, which can be older than the file.
@@ -118,8 +163,9 @@ func Entries(data []byte) ([]Entry, error) {
 		return nil, errors.New("yearbook: file too large")
 	}
 	var f struct {
-		Version int               `json:"version"`
-		Agents  []json.RawMessage `json:"agents"`
+		Version     int               `json:"version"`
+		Agents      []json.RawMessage `json:"agents"`
+		NamedAgents []json.RawMessage `json:"named_agents"`
 	}
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("yearbook: %w", err)
@@ -127,26 +173,56 @@ func Entries(data []byte) ([]Entry, error) {
 	if f.Version != version {
 		return nil, fmt.Errorf("yearbook: unsupported version %d", f.Version)
 	}
-	if len(f.Agents) > maxAgents {
+	if len(f.Agents)+len(f.NamedAgents) > maxAgents {
 		return nil, errors.New("yearbook: too many agents")
 	}
-	out := make([]Entry, 0, len(f.Agents))
-	seen := make(map[string]bool, len(f.Agents))
-	for _, raw := range f.Agents {
+	out := make([]Entry, 0, len(f.Agents)+len(f.NamedAgents))
+	seen := make(map[string]bool, cap(out))
+	seenUA := map[string]bool{}
+	add := func(raw json.RawMessage, signs bool) {
 		var a struct {
-			URL      string `json:"url"`
-			Name     string `json:"name"`
-			Operator string `json:"operator"`
+			URL       string `json:"url"`
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			Operator  string `json:"operator"`
+			UserAgent string `json:"user_agent"`
+			Addresses string `json:"addresses"`
+			Evidence  string `json:"evidence"`
 		}
 		if json.Unmarshal(raw, &a) != nil || !validName(a.Name) || !validName(a.Operator) {
-			continue
+			return
 		}
-		u, ok := canonical(a.URL)
-		if !ok || seen[u.ID] {
-			continue
+		e := Entry{ID: a.ID, Name: a.Name, Operator: a.Operator}
+		if signs {
+			u, ok := canonical(a.URL)
+			if !ok {
+				return
+			}
+			e.URL = u
+			if !validID(e.ID) {
+				e.ID = u.ID
+			}
 		}
-		seen[u.ID] = true
-		out = append(out, Entry{u, a.Name, a.Operator})
+		if validateNamed(a.UserAgent, a.Addresses) == nil && !seenUA[a.UserAgent] {
+			e.UserAgent, e.Addresses = a.UserAgent, a.Addresses
+		}
+		if !signs && (e.UserAgent == "" || !matchesID(e.ID, e.UserAgent, e.Addresses, a.Evidence)) {
+			return
+		}
+		if seen[e.ID] || (signs && seen[e.URL.ID]) {
+			return
+		}
+		seen[e.ID], seenUA[e.UserAgent] = true, true
+		if signs {
+			seen[e.URL.ID] = true
+		}
+		out = append(out, e)
+	}
+	for _, raw := range f.Agents {
+		add(raw, true)
+	}
+	for _, raw := range f.NamedAgents {
+		add(raw, false)
 	}
 	return out, nil
 }
@@ -161,16 +237,16 @@ func (a *Agent) validate() error {
 	if _, ok := canonical(a.URL); !ok {
 		return errors.New("the URL must be canonical and have no query")
 	}
-	for _, s := range []string{a.Name, a.Operator} {
-		if !validName(s) {
-			return fmt.Errorf("invalid name or operator %q", s)
+	if err := validateCommon(a.Name, a.Operator, a.Source, a.Evidence); err != nil {
+		return err
+	}
+	if a.ID != "" && !validID(a.ID) {
+		return fmt.Errorf("invalid ID %q", a.ID)
+	}
+	if a.UserAgent != "" || a.Addresses != "" {
+		if err := validateNamed(a.UserAgent, a.Addresses); err != nil {
+			return err
 		}
-	}
-	if !slices.Contains(sources, a.Source) {
-		return fmt.Errorf("unknown source %q", a.Source)
-	}
-	if _, err := canon.Parse(a.Evidence); err != nil {
-		return errors.New("the evidence must be an https URL")
 	}
 	for _, d := range []string{a.FirstSeen, a.LastFetch} {
 		if !validDate(d) {
@@ -208,6 +284,111 @@ func (a *Agent) validate() error {
 		}
 	}
 	return nil
+}
+
+func (a *NamedAgent) validate() error {
+	if err := validateCommon(a.Name, a.Operator, a.Source, a.Evidence); err != nil {
+		return err
+	}
+	if err := validateNamed(a.UserAgent, a.Addresses); err != nil {
+		return err
+	}
+	if !validDate(a.FirstSeen) {
+		return fmt.Errorf("invalid date %q", a.FirstSeen)
+	}
+	if !matchesID(a.ID, a.UserAgent, a.Addresses, a.Evidence) {
+		return errors.New("the ID must be the operator's domain, a slash and the user agent, and the address list or the evidence must be on that domain")
+	}
+	return nil
+}
+
+func validateCommon(name, operator, source, evidence string) error {
+	for _, s := range []string{name, operator} {
+		if !validName(s) {
+			return fmt.Errorf("invalid name or operator %q", s)
+		}
+	}
+	if !slices.Contains(sources, source) {
+		return fmt.Errorf("unknown source %q", source)
+	}
+	if _, err := canon.Parse(evidence); err != nil {
+		return errors.New("the evidence must be an https URL")
+	}
+	return nil
+}
+
+func validateNamed(userAgent, addresses string) error {
+	if !validUserAgent(userAgent) {
+		return fmt.Errorf("invalid user agent %q: want a product token", userAgent)
+	}
+	if addresses != "" && !validListURL(addresses) {
+		return fmt.Errorf("invalid address list %q: want a canonical https URL without a query", addresses)
+	}
+	return nil
+}
+
+// validUserAgent accepts a product token. It needs a letter and a length that no
+// ordinary word in a browser's User-Agent has by accident.
+func validUserAgent(s string) bool {
+	if len(s) < 4 || len(s) > maxName {
+		return false
+	}
+	for i := range len(s) {
+		if !IsTokenByte(s[i]) {
+			return false
+		}
+	}
+	return !slices.Contains(browserTokens, s)
+}
+
+// browserTokens are in the User-Agent of ordinary browsers.
+var browserTokens = []string{"Mozilla", "AppleWebKit", "KHTML", "Gecko", "Chrome", "Chromium", "Safari", "Mobile",
+	"Version", "Firefox", "Edg", "EdgA", "EdgiOS", "CriOS", "FxiOS", "OPR", "Windows", "Macintosh", "Intel", "Linux",
+	"X11", "Win64", "x86_64", "Android", "iPhone", "iPad", "compatible", "like", "HeadlessChrome"}
+
+// IsTokenByte reports whether c can be part of a product token. It leaves out
+// the punctuation of HTTP tokens that no known agent uses.
+func IsTokenByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+}
+
+func validListURL(s string) bool {
+	u, err := canon.Parse(s)
+	return err == nil && u.ID == s && u.Fetch == s
+}
+
+// validID accepts a domain, a slash and a product token.
+func validID(id string) bool {
+	domain, token, ok := strings.Cut(id, "/")
+	if !ok || !validUserAgent(token) || !strings.Contains(domain, ".") {
+		return false
+	}
+	u, err := canon.Parse("https://" + domain + "/")
+	return err == nil && u.ID == "https://"+domain+"/"
+}
+
+// matchesID reports whether id names userAgent, and any list is on id's domain. A
+// list can also be elsewhere if the evidence is on that domain. The registry tool
+// then checks that the evidence links to the list.
+func matchesID(id, userAgent, list, evidence string) bool {
+	_, token, _ := strings.Cut(id, "/")
+	return validID(id) && token == userAgent && (list == "" || onDomain(id, list) || onDomain(id, evidence))
+}
+
+// ListElsewhere reports whether a's list is outside the domain in its ID.
+func (a *NamedAgent) ListElsewhere() bool {
+	return a.Addresses != "" && !onDomain(a.ID, a.Addresses)
+}
+
+// onDomain reports whether a URL is on the domain in id, or below it.
+func onDomain(id, url string) bool {
+	domain, _, _ := strings.Cut(id, "/")
+	u, err := canon.Parse(url)
+	if err != nil {
+		return false
+	}
+	host, _, _ := strings.Cut(strings.TrimPrefix(u.ID, "https://"), "/")
+	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
 // validName accepts text that is safe in an HTTP header, a log and a page. The
@@ -282,9 +463,20 @@ func (f *File) Find(url string) *Agent {
 	return nil
 }
 
-// Marshal returns agents.json, sorted by URL.
+// FindNamed returns the entry for an ID, or nil.
+func (f *File) FindNamed(id string) *NamedAgent {
+	for i := range f.NamedAgents {
+		if f.NamedAgents[i].ID == id {
+			return &f.NamedAgents[i]
+		}
+	}
+	return nil
+}
+
+// Marshal returns agents.json, sorted by URL and ID.
 func (f *File) Marshal() ([]byte, error) {
 	slices.SortFunc(f.Agents, func(a, b Agent) int { return strings.Compare(a.URL, b.URL) })
+	slices.SortFunc(f.NamedAgents, func(a, b NamedAgent) int { return strings.Compare(a.ID, b.ID) })
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)

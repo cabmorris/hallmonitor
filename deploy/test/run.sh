@@ -27,6 +27,9 @@ chmod 644 "$KEYS/keys.json"
 wait "$build"
 compose up --detach --quiet-pull
 
+# An address that OpenAI publishes for ChatGPT-User.
+openai="$(curl -fsS -m 20 https://openai.com/chatgpt-user.json | grep -oE '"ipv4Prefix": *"[0-9.]+' | awk -F'"' 'NR == 1 { print $NF }')"
+
 failures=0
 fail() { echo "FAIL $1"; failures=$((failures + 1)); }
 # expect NAME PATTERN checks the response in $out.
@@ -43,8 +46,32 @@ for target in hallmonitor-proxy:8080 nginx:80 envoy:80 caddy:80 traefik:80; do
   done
 
   out="$(curl -sS -H 'Host: site.example' -H 'Hallmonitor-Status: verified' -H 'Hallmonitor-Agent-Id: forged' -H 'Hallmonitor-Claimed-Agent-Id: forged' -H 'Hallmonitor_Status: forged' "$url")"
-  expect "$name unsigned" '^Hallmonitor-Status: unsigned'
-  reject "$name unsigned" 'forged|Hallmonitor-Status: verified|X-Original-'
+  expect "$name unknown" '^Hallmonitor-Status: unknown'
+  reject "$name unknown" 'forged|Hallmonitor-Status: verified|X-Original-'
+
+  # The test host is a trusted proxy, so its X-Forwarded-For counts where the
+  # proxy keeps it. Caddy and Traefik replace it. X-Original-Addr never counts.
+  case "$name" in
+    caddy | traefik) listed=address_unknown other=address_unknown ;;
+    *) listed= other=address_not_listed ;;
+  esac
+  visit() { curl -sS -A 'ChatGPT-User/1.0' -H 'Host: site.example' -H "X-Original-Addr: $openai" -H "X-Forwarded-For: $1" "$url"; }
+  for _ in $(seq 30); do # the list loads in the background
+    out="$(visit "$openai")"
+    grep -q 'list_unavailable' <<<"$out" || break
+    sleep 0.5
+  done
+  if [ -z "$listed" ]; then
+    expect "$name listed address" '^Hallmonitor-Status: verified'
+    expect "$name listed address" '^Hallmonitor-Method: published-ip'
+    expect "$name listed address" '^Hallmonitor-Agent-Id: openai.com/ChatGPT-User'
+  else
+    expect "$name replaced address" "^Hallmonitor-Reason: $listed"
+  fi
+  out="$(visit 1.1.1.1)"
+  expect "$name other address" '^Hallmonitor-Status: unverified'
+  expect "$name other address" "^Hallmonitor-Reason: $other"
+  expect "$name other address" '^Hallmonitor-Claimed-Agent-Id: openai.com/ChatGPT-User'
 
   sign=("$work/sign" send -key "$work/key.pem" -agent https://agent.example/keys -H 'Host: site.example')
   out="$("${sign[@]}" -cover @method -cover @path -cover @query -cover @target-uri "$url")"

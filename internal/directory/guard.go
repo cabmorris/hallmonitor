@@ -50,8 +50,8 @@ func parsePrefixes(list ...string) []netip.Prefix {
 	return out
 }
 
-// isPublic reports whether addr is an ordinary address on the public internet.
-func isPublic(addr netip.Addr) bool {
+// IsPublic reports whether addr is an ordinary address on the public internet.
+func IsPublic(addr netip.Addr) bool {
 	if !addr.IsValid() || addr.Zone() != "" {
 		return false
 	}
@@ -60,7 +60,7 @@ func isPublic(addr netip.Addr) bool {
 		// On an IPv6-only network, DNS64 gives IPv4 hosts these addresses. The
 		// IPv4 address that the packet will reach is in the last four bytes.
 		b := addr.As16()
-		return isPublic(netip.AddrFrom4([4]byte(b[12:])))
+		return IsPublic(netip.AddrFrom4([4]byte(b[12:])))
 	}
 	if addr.Is6() && !globalUnicast6.Contains(addr) {
 		return false // unique local, link-local, multicast, loopback and the rest
@@ -85,7 +85,7 @@ func checkConnect(_ context.Context, network, address string, _ syscall.RawConn)
 	if err != nil {
 		return err
 	}
-	if !isPublic(ap.Addr()) {
+	if !IsPublic(ap.Addr()) {
 		return fmt.Errorf("%w: %s", errBlocked, ap.Addr())
 	}
 	return nil
@@ -122,7 +122,7 @@ func (g *guard) dialContext(ctx context.Context, network, address string) (net.C
 		return nil, fmt.Errorf("%s has no addresses", host)
 	}
 	for _, a := range addrs {
-		if !isPublic(a) {
+		if !IsPublic(a) {
 			return nil, fmt.Errorf("%w: %s is %s", errBlocked, host, a)
 		}
 	}

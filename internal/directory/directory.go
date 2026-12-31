@@ -41,11 +41,16 @@ var (
 	errClosed = errors.New("directory is closed")
 )
 
+// Pins is what to keep loaded.
+type Pins struct {
+	Agents       []canon.URL
+	AddressLists []string
+}
+
 // Config configures a Directory.
 type Config struct {
-	// Pinned agents are loaded at startup, refreshed without traffic and never
-	// evicted.
-	Pinned []canon.URL
+	// Pinned is loaded at startup, refreshed without traffic and never evicted.
+	Pinned Pins
 	// Registry replaces Pinned when a newer list is downloaded.
 	Registry Registry
 	// PinnedOnly refuses to fetch any other agent's keys.
@@ -68,7 +73,8 @@ type Directory struct {
 	now        func() time.Time
 	maxAgents  int
 
-	entries sync.Map // agent URL key to *entry
+	entries sync.Map                              // agent URL key to *entry
+	lists   atomic.Pointer[map[string]*listEntry] // by URL; replaced, never changed
 	flights singleflight.Group
 	limits  limits
 	ready   chan struct{}
@@ -140,7 +146,8 @@ func newDirectory(c Config, g *guard, now func() time.Time) *Directory {
 		d.log = slog.New(slog.DiscardHandler)
 	}
 	d.ctx, d.cancel = context.WithCancel(context.Background())
-	d.pin(c.Pinned)
+	d.pin(c.Pinned.Agents)
+	d.pinLists(c.Pinned.AddressLists)
 	d.loadSnapshot()
 	return d
 }
@@ -152,7 +159,7 @@ func (d *Directory) start() {
 	}
 	go func() {
 		defer d.wg.Done()
-		d.refreshPinned()
+		d.refreshAll()
 		close(d.ready)
 		tick := time.NewTicker(tickInterval)
 		defer tick.Stop()
@@ -163,7 +170,7 @@ func (d *Directory) start() {
 				return
 			case <-tick.C:
 			}
-			d.refreshPinned()
+			d.refreshAll()
 			if now := d.now(); now.Sub(lastSave) >= saveInterval {
 				lastSave = now
 				d.saveSnapshot()
@@ -172,7 +179,16 @@ func (d *Directory) start() {
 	}()
 }
 
-// Ready is closed once a fetch of every pinned agent has been attempted.
+// refreshAll fetches the pinned agents' keys and the address lists that are due.
+func (d *Directory) refreshAll() {
+	var wg sync.WaitGroup
+	wg.Go(d.refreshLists)
+	d.refreshPinned()
+	wg.Wait()
+}
+
+// Ready is closed once a fetch of every pinned agent and address list has been
+// attempted.
 func (d *Directory) Ready() <-chan struct{} { return d.ready }
 
 // Close stops background work and writes the snapshot. Later lookups see only

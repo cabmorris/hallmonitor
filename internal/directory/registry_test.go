@@ -14,7 +14,7 @@ import (
 func TestRegistryUpdate(t *testing.T) {
 	k := newJWK(t)
 	old, kept, added := agentURL(t, "https://old.example.com/k"), agentURL(t, "https://kept.example.com/k"), agentURL(t, "https://new.example.com/k")
-	e := newEnv(t, Config{Pinned: []canon.URL{old, kept}, PinnedOnly: true})
+	e := newEnv(t, Config{Pinned: Pins{Agents: []canon.URL{old, kept}}, PinnedOnly: true})
 	s := e.site("/k", k)
 	e.mux.HandleFunc("/registry", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "list") })
 	if !e.has(old, k.id) || !e.has(kept, k.id) || e.has(added, k.id) {
@@ -22,11 +22,11 @@ func TestRegistryUpdate(t *testing.T) {
 	}
 	s.wantHits(t, 2)
 
-	r := Registry{URL: "https://registry.example.com/registry", Accept: func(data []byte) ([]canon.URL, error) {
+	r := Registry{URL: "https://registry.example.com/registry", Accept: func(data []byte) (Pins, error) {
 		if string(data) != "list" {
 			t.Errorf("got %q", data)
 		}
-		return []canon.URL{kept, added, added}, nil
+		return Pins{Agents: []canon.URL{kept, added, added}}, nil
 	}}
 	if err := e.d.updateRegistry(r); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestRegistryUpdate(t *testing.T) {
 	}
 
 	// An agent can come back, and unpinned entries become pinned.
-	r.Accept = func([]byte) ([]canon.URL, error) { return []canon.URL{old}, nil }
+	r.Accept = func([]byte) (Pins, error) { return Pins{Agents: []canon.URL{old}}, nil }
 	if err := e.d.updateRegistry(r); err != nil || !e.has(old, k.id) || e.has(kept, k.id) || e.d.unpinned != 2 {
 		t.Errorf("got %v, %d unpinned", err, e.d.unpinned)
 	}
@@ -51,7 +51,7 @@ func TestRegistryUpdate(t *testing.T) {
 func TestRegistryFailureKeepsTheList(t *testing.T) {
 	k := newJWK(t)
 	pin := agentURL(t, "https://a.example.com/k")
-	e := newEnv(t, Config{Pinned: []canon.URL{pin}, PinnedOnly: true})
+	e := newEnv(t, Config{Pinned: Pins{Agents: []canon.URL{pin}}, PinnedOnly: true})
 	e.site("/k", k)
 	reached := false
 	for path, h := range map[string]http.HandlerFunc{
@@ -62,7 +62,7 @@ func TestRegistryFailureKeepsTheList(t *testing.T) {
 	} {
 		e.mux.HandleFunc(path, h)
 	}
-	accept := func([]byte) ([]canon.URL, error) { t.Error("a failed download was used"); return nil, nil }
+	accept := func([]byte) (Pins, error) { t.Error("a failed download was used"); return Pins{}, nil }
 	for _, u := range []string{"https://r.example.com/error", "https://r.example.com/redirect", "https://r.example.com/large", "http://r.example.com/list"} {
 		if err := e.d.updateRegistry(Registry{u, accept}); err == nil {
 			t.Errorf("%s: no error", u)
@@ -72,7 +72,7 @@ func TestRegistryFailureKeepsTheList(t *testing.T) {
 		t.Error("a redirect or plain http was followed")
 	}
 	bad := errors.New("bad list")
-	if err := e.d.updateRegistry(Registry{"https://r.example.com/list", func([]byte) ([]canon.URL, error) { return nil, bad }}); !errors.Is(err, bad) {
+	if err := e.d.updateRegistry(Registry{"https://r.example.com/list", func([]byte) (Pins, error) { return Pins{}, bad }}); !errors.Is(err, bad) {
 		t.Errorf("got %v", err)
 	}
 	if !e.has(pin, k.id) {
@@ -87,7 +87,7 @@ func TestFollowRegistry(t *testing.T) {
 	if !e.d.begin() {
 		t.Fatal("closed")
 	}
-	go e.d.followRegistry(Registry{"https://r.example.com/registry", func([]byte) ([]canon.URL, error) { got <- true; return nil, nil }})
+	go e.d.followRegistry(Registry{"https://r.example.com/registry", func([]byte) (Pins, error) { got <- true; return Pins{}, nil }})
 	select {
 	case <-got:
 	case <-time.After(5 * time.Second):

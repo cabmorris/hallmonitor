@@ -5,12 +5,21 @@
 //	    that have usable keys. It changes nothing.
 //	attendance add -name N -operator O -source S -evidence URL <agent-url>
 //	    Fetch an agent's directory and add it to the registry.
+//	attendance name -user-agent T -addresses URL <agent-url>
+//	    Record that an agent in the registry also names itself T in User-Agent,
+//	    and publishes its addresses at URL.
+//	attendance name -user-agent T [-addresses URL] -name N -operator O -source S -evidence URL <domain>
+//	    Add an agent that publishes no keys. Its ID is the domain, "/" and T.
+//	    Without -addresses, it can only be a claim.
 //	attendance refresh
-//	    Fetch every agent's directory and record new and removed keys.
+//	    Fetch every agent's directory and record new and removed keys. Fetch
+//	    every address list too, and report the ones that fail.
 //	attendance check [-base old.json]
 //	    Validate the registry. With -base, also check that history was only
 //	    appended to, and fetch each new submission, whose directory must be
-//	    signed by all of its keys.
+//	    signed by all of its keys. It fetches each new or changed address list,
+//	    and prints it for review: a wrong list proves the wrong sender. A list
+//	    outside the operator's domain must be on the evidence page.
 //
 // Every fetch goes to the agent's own URL, through the same guard as the
 // library's. add records what a person read on the operator's site: do not copy
@@ -19,11 +28,13 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -45,6 +56,8 @@ const (
 
 type app struct {
 	fetch          func(context.Context, canon.URL) (*directory.Response, error)
+	fetchList      func(context.Context, string) (*directory.AddressList, error)
+	fetchPage      func(context.Context, string) ([]byte, error)
 	now            func() time.Time
 	stdin          io.Reader
 	stdout, stderr io.Writer
@@ -53,7 +66,7 @@ type app struct {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	a := &app{directory.Fetch, time.Now, os.Stdin, os.Stdout, os.Stderr}
+	a := &app{directory.Fetch, directory.FetchAddresses, directory.FetchPage, time.Now, os.Stdin, os.Stdout, os.Stderr}
 	if err := a.run(ctx, os.Args[1:]); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(os.Stderr, "attendance:", err)
@@ -64,7 +77,7 @@ func main() {
 
 func (a *app) run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: attendance probe|add|refresh|check [flags]")
+		return errors.New("usage: attendance probe|add|name|refresh|check [flags]")
 	}
 	fs := flag.NewFlagSet("attendance "+args[0], flag.ContinueOnError)
 	fs.SetOutput(a.stderr)
@@ -90,6 +103,21 @@ func (a *app) run(ctx context.Context, args []string) error {
 		}
 		e.URL = fs.Arg(0)
 		return a.add(ctx, *dir, e)
+	case "name":
+		var e yearbook.NamedAgent
+		fs.StringVar(&e.UserAgent, "user-agent", "", "the product token in the agent's User-Agent, such as ExampleBot")
+		fs.StringVar(&e.Addresses, "addresses", "", "the URL of the operator's address list for this agent, if there is one")
+		fs.StringVar(&e.Name, "name", "", "the agent's name, for an agent that publishes no keys")
+		fs.StringVar(&e.Operator, "operator", "", "the operator's name, for an agent that publishes no keys")
+		fs.StringVar(&e.Source, "source", "", "operator-doc, submission or observed, for an agent that publishes no keys")
+		fs.StringVar(&e.Evidence, "evidence", "", "the operator's page that gives the User-Agent and the list, for an agent that publishes no keys")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("name takes one agent URL or domain, after the flags")
+		}
+		return a.name(ctx, *dir, fs.Arg(0), e)
 	case "refresh":
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -260,6 +288,81 @@ func (a *app) add(ctx context.Context, dir string, e yearbook.Agent) error {
 	return nil
 }
 
+// name adds a User-Agent and an address list to an agent that signs, or adds an
+// agent that publishes no keys.
+func (a *app) name(ctx context.Context, dir, target string, e yearbook.NamedAgent) error {
+	f, err := load(filepath.Join(dir, "agents.json"))
+	if err != nil {
+		return err
+	}
+	if strings.HasPrefix(target, "https://") {
+		known := f.Find(target)
+		if known == nil {
+			return fmt.Errorf("%s is not in the registry", target)
+		}
+		if e.Name != "" || e.Operator != "" || e.Source != "" || e.Evidence != "" {
+			return fmt.Errorf("%s is in the registry, so give only -user-agent and -addresses", target)
+		}
+		known.UserAgent, known.Addresses = e.UserAgent, e.Addresses
+	} else {
+		e.ID = target + "/" + e.UserAgent
+		if f.FindNamed(e.ID) != nil {
+			return fmt.Errorf("%s is already in the registry", e.ID)
+		}
+		e.FirstSeen = a.now().UTC().Format(time.DateOnly)
+		f.NamedAgents = append(f.NamedAgents, e)
+	}
+	n := 0
+	if e.Addresses != "" {
+		l, err := a.fetchList(ctx, e.Addresses)
+		if err != nil {
+			return fmt.Errorf("%s: %w", e.Addresses, err)
+		}
+		n = l.Len()
+	}
+	if e.ID != "" {
+		if err := a.checkEvidence(ctx, &e); err != nil {
+			return err
+		}
+	}
+	if err := save(dir, f); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "named %s, %d address ranges\n", e.UserAgent, n)
+	return nil
+}
+
+// checkEvidence requires the operator's page to link to a list that is outside
+// the operator's domain. Nothing else ties such a list to the operator.
+func (a *app) checkEvidence(ctx context.Context, e *yearbook.NamedAgent) error {
+	if !e.ListElsewhere() {
+		return nil
+	}
+	page, err := a.fetchPage(ctx, e.Evidence)
+	if err != nil {
+		return fmt.Errorf("%s: %s: %w", e.ID, e.Evidence, err)
+	}
+	if !bytes.Contains(page, []byte(e.Addresses)) {
+		return fmt.Errorf("%s: %s does not link to %s", e.ID, e.Evidence, e.Addresses)
+	}
+	return nil
+}
+
+// addressLists returns the list of each User-Agent, which is empty for an agent
+// that can only be a claim.
+func addressLists(f *yearbook.File) map[string]string {
+	out := map[string]string{}
+	for _, e := range f.Agents {
+		if e.UserAgent != "" {
+			out[e.UserAgent] = e.Addresses
+		}
+	}
+	for _, e := range f.NamedAgents {
+		out[e.UserAgent] = e.Addresses
+	}
+	return out
+}
+
 var errUnproven = errors.New("the directory is not signed by every key in it (draft -01 appendix B.1)")
 
 // refresh keeps an entry whose directory cannot be fetched. Its last_fetch
@@ -291,6 +394,15 @@ func (a *app) refresh(ctx context.Context, dir string) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "fetched %d of %d agents\n", len(urls)-failed, len(urls))
+	lists := addressLists(f)
+	for _, ua := range slices.Sorted(maps.Keys(lists)) {
+		if lists[ua] == "" {
+			continue
+		}
+		if _, err := a.fetchList(ctx, lists[ua]); err != nil {
+			fmt.Fprintf(a.stderr, "%s: %s: %v\n", ua, lists[ua], err)
+		}
+	}
 	return save(dir, f)
 }
 
@@ -322,7 +434,7 @@ func (a *app) check(ctx context.Context, dir, base string) error {
 		return errors.New("agents.txt does not match agents.json; run attendance to write both")
 	}
 	if base == "" {
-		fmt.Fprintf(a.stdout, "%d agents, valid\n", len(f.Agents))
+		fmt.Fprintf(a.stdout, "%d agents, valid\n", len(f.Agents)+len(f.NamedAgents))
 		return nil
 	}
 
@@ -338,6 +450,43 @@ func (a *app) check(ctx context.Context, dir, base string) error {
 			fmt.Fprintf(a.stdout, "removed %s\n", o.URL)
 		} else if !e.Extends(o) {
 			errs = append(errs, fmt.Errorf("%s: the recorded history was changed", o.URL))
+		} else if e.ID != o.ID {
+			errs = append(errs, fmt.Errorf("%s: the ID was changed", o.URL))
+		}
+	}
+	for i := range old.NamedAgents {
+		o := &old.NamedAgents[i]
+		// An agent that now publishes keys moves to agents, and must keep its ID.
+		moved := slices.ContainsFunc(f.Agents, func(e yearbook.Agent) bool { return e.ID == o.ID })
+		if e := f.FindNamed(o.ID); e == nil && !moved {
+			fmt.Fprintf(a.stdout, "removed %s\n", o.ID)
+		} else if e != nil && e.FirstSeen != o.FirstSeen {
+			errs = append(errs, fmt.Errorf("%s: first_seen was changed", o.ID))
+		}
+	}
+	lists, before := addressLists(f), addressLists(old)
+	for _, ua := range slices.Sorted(maps.Keys(lists)) {
+		if old, ok := before[ua]; ok && lists[ua] == old {
+			continue
+		}
+		if lists[ua] == "" {
+			fmt.Fprintf(a.stdout, "REVIEW %s can only be a claim\n", ua)
+			continue
+		}
+		l, err := a.fetchList(ctx, lists[ua])
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %s: %w", ua, lists[ua], err))
+			continue
+		}
+		fmt.Fprintf(a.stdout, "REVIEW %s is proven by %d address ranges in %s\n", ua, l.Len(), lists[ua])
+	}
+	for i := range f.NamedAgents {
+		e := &f.NamedAgents[i]
+		if o := old.FindNamed(e.ID); o != nil && o.Addresses == e.Addresses && o.Evidence == e.Evidence {
+			continue
+		}
+		if err := a.checkEvidence(ctx, e); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	var submitted []yearbook.Agent
@@ -367,6 +516,6 @@ func (a *app) check(ctx context.Context, dir, base string) error {
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stdout, "%d agents, %d new submissions, valid\n", len(f.Agents), len(submitted))
+	fmt.Fprintf(a.stdout, "%d agents, %d new submissions, valid\n", len(f.Agents)+len(f.NamedAgents), len(submitted))
 	return nil
 }

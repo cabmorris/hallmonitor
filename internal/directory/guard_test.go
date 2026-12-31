@@ -30,17 +30,17 @@ func TestIsPublic(t *testing.T) {
 		"cloud metadata v6": {"fd00:ec2::254"},
 	} {
 		for _, a := range addrs {
-			if isPublic(netip.MustParseAddr(a)) {
+			if IsPublic(netip.MustParseAddr(a)) {
 				t.Errorf("%s: %s must be blocked", class, a)
 			}
 		}
 	}
 	for _, a := range []string{"1.1.1.1", "172.32.0.1", "100.128.0.1", "93.184.215.14", "2606:4700:4700::1111", "::ffff:1.1.1.1", "64:ff9b::101:101"} {
-		if !isPublic(netip.MustParseAddr(a)) {
+		if !IsPublic(netip.MustParseAddr(a)) {
 			t.Errorf("%s must be allowed", a)
 		}
 	}
-	if isPublic(netip.Addr{}) {
+	if IsPublic(netip.Addr{}) {
 		t.Error("the zero address must be blocked")
 	}
 }

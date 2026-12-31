@@ -72,6 +72,8 @@ func parse(args []string, lookupEnv func(string) (string, bool), stderr io.Write
 	upstream := fs.String("upstream", "", "upstream URL (required in proxy mode)")
 	hostnames := fs.String("hostnames", "", "comma-separated hosts that you serve, or * for any (required)")
 	trustHost := fs.Bool("trust-forwarded-host", false, "read the request's host from X-Forwarded-Host (proxy mode)")
+	addresses := fs.Bool("published-addresses", false, "also prove an agent by the addresses that its operator publishes")
+	proxies := fs.String("trusted-proxies", "", "comma-separated addresses or prefixes of the proxies in front, whose X-Forwarded-For is used")
 	registryOnly := fs.Bool("registry-only", false, "verify only agents in the registry")
 	registryUpdates := fs.Bool("registry-updates", true, "download new versions of the registry about once a day")
 	maxValidity := fs.Duration("max-validity", 24*time.Hour, "longest accepted signature lifetime")
@@ -131,6 +133,12 @@ func parse(args []string, lookupEnv func(string) (string, bool), stderr io.Write
 	}
 	if *trustHost {
 		s.options = append(s.options, hallmonitor.WithTrustForwardedHost())
+	}
+	if *addresses {
+		s.options = append(s.options, hallmonitor.WithPublishedAddresses())
+	}
+	if list := splitList(*proxies); len(list) > 0 {
+		s.options = append(s.options, hallmonitor.WithTrustedProxies(list...))
 	}
 	if *registryOnly {
 		s.options = append(s.options, hallmonitor.WithRegistryOnly())

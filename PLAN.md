@@ -1,13 +1,13 @@
 # Hall Monitor: Implementation Plan
 
-Hall Monitor is an open-source Go library and sidecar that identifies bots and agents using Web Bot Auth (HTTP Message Signatures for automated traffic). For each request, it reports whether the request was signed, whether the signature is verified, and which agent sent it. It does not decide whether to allow the request.
+Hall Monitor is an open-source Go library and sidecar that identifies bots and agents. For each request, it reports which agent sent it and whether that is proven. An agent is proven by a Web Bot Auth signature (HTTP Message Signatures for automated traffic) or, if the caller turns it on, by an address that its operator publishes. It does not decide whether to allow the request.
 
 ## 1. Goals and non-goals
 
 | Goals | Non-goals |
 |---|---|
-| Identify signed bots and agents from an HTTP request | Authorization: allow, deny, rate limiting, or policy |
-| Return a stable, protocol-agnostic result | Detecting bots that do not sign (planned as a future method) |
+| Identify bots and agents that sign, or that name themselves, from an HTTP request | Authorization: allow, deny, rate limiting, or policy |
+| Return a stable, protocol-agnostic result | Detecting bots that do not say what they are (proposed in section 15) |
 | Run fast: p99 under 100µs per check with a warm cache | Replay prevention: nonce stores or enforcement |
 | Drop into Go apps and in front of any stack | Signing on behalf of production agents (the signer exists for testing) |
 | Maintain an open registry of known agents | Redistributing third-party bot directories |
@@ -21,10 +21,12 @@ Hall Monitor is an open-source Go library and sidecar that identifies bots and a
 | Ownership | Personal project, personal GitHub account |
 | Spec | Pin to `draft-ietf-webbotauth-httpsig-protocol-01`. Registry format follows `draft-meunier-webbotauth-registry-04`. Keep the tag check, header parsing and agent-URL rules in one package each, because the working group is still debating them |
 | Scope | Identification only. Never rejects a request |
-| Result statuses | `Unsigned`, `Unverified`, `Verified`. A closed set that never changes |
-| Agent identity | The key directory URL named by `Signature-Agent`, normalized per section 7, exposed as an opaque `Agent.ID` string |
+| Result statuses | `Unknown`, `Unverified`, `Verified`. A closed set that never changes |
+| Agent identity | One opaque `Agent.ID` string per agent, for every method. For an agent that signs, the key directory URL named by `Signature-Agent`, normalized per section 7. For a listed agent without keys, its operator's domain and its name, such as `openai.com/ChatGPT-User`. An agent that starts to sign keeps the ID it has, through the registry's `id` field |
+| Names and addresses | A name in `User-Agent` is a claim. With `WithPublishedAddresses`, the name together with an address that the operator publishes for it is proof. Off by default, because it is weaker than a signature. See section 7 |
+| Client address | The address of the connection. `X-Forwarded-For` is read only for a connection from a proxy in `WithTrustedProxies` |
 | Legacy header | Accept the bare-string `Signature-Agent` form as a one-member dictionary. |
-| Other HTTP signatures | Signatures without `tag="web-bot-auth"` belong to other protocols and are ignored. A request with only those is `Unsigned` |
+| Other HTTP signatures | Signatures without `tag="web-bot-auth"` belong to other protocols and are ignored. A request with only those is treated as one without signatures |
 | Algorithms | Ed25519, RSA-PSS-SHA512, ECDSA P-256 SHA-256. Reject HMAC |
 | Validity window | Reject signatures valid for longer than 24h (configurable). Allow 60s clock skew |
 | Directory redirects | Never followed |
@@ -58,26 +60,26 @@ func FromContext(ctx context.Context) (Result, bool)
 
 type Status int
 
-func (s Status) String() string // "unsigned", "unverified", "verified"
+func (s Status) String() string // "unknown", "unverified", "verified"
 func (s Status) MarshalText() ([]byte, error)
 func (s *Status) UnmarshalText(text []byte) error
 
 const (
-    Unsigned   Status = iota // no Web Bot Auth signature present
-    Unverified               // signed, but the signature could not be proven
-    Verified                 // signature proven against keys published at the agent's URL
+    Unknown    Status = iota // nothing in the request identifies its sender
+    Unverified               // the request names an agent, which is not proven
+    Verified                 // the agent is proven, by the method in Method
 )
 
 type Result struct {
     Status  Status
     Agent   *Agent // who sent the request. Set only when Verified
-    Claimed *Agent // who the request says sent it. Set only when Unverified, if an agent URL could be read
-    Method  string // "web-bot-auth". Open set: callers must handle unknown values
+    Claimed *Agent // who the request says sent it. Set only when Unverified, if an agent could be read
+    Method  string // "web-bot-auth", "user-agent" or "published-ip". Open set: callers must handle unknown values
     Reason  string // informational. Open set: callers must handle unknown values
 }
 
 type Agent struct {
-    ID       string // opaque. The same agent URL gives the same ID in every version
+    ID       string // opaque. The same agent has the same ID in every version
     Name     string // from the registry, if listed
     Operator string // from the registry, if listed
     Listed   bool   // present in the registry
@@ -93,6 +95,8 @@ Options:
 | `WithHostnames(names ...string)` | None: `New` fails without this or `WithAnyHostname` | Hostnames accepted in the signed authority |
 | `WithAnyHostname()` | Off | Accept any hostname. Cannot be combined with `WithHostnames` |
 | `WithTrustForwardedHost()` | Off | Read the authority from `X-Forwarded-Host` |
+| `WithPublishedAddresses()` | Off | Also prove an agent by an address that its operator publishes |
+| `WithTrustedProxies(proxies ...string)` | None | Proxies, as addresses or prefixes, whose `X-Forwarded-For` gives the client's address |
 | `WithRegistryOnly()` | Off | Verify only agents in the registry |
 | `WithoutRegistryUpdates()` | Updates on | Use only the built-in registry |
 | `WithStaticKeys(agentURL string, jwks []byte)` | None | Supply an agent's keys directly. No fetch is made for that agent |
@@ -101,7 +105,7 @@ Options:
 | `WithCacheFile(path string)` | Off | Snapshot location for warm starts |
 | `WithLogger(l *slog.Logger)` | Discard | Structured logs |
 
-Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_many_signatures`, `bad_signature`, `expired`, `not_yet_valid`, `window_too_long`, `test_key`, `unsupported_alg`, `authority_mismatch`, `key_unavailable`, `missing_parameter`, `unsupported_component`, `alg_mismatch`, `unsupported_key`, `key_expired`, `key_not_yet_valid`.
+Reason codes for `Unverified` with the method `web-bot-auth`: `malformed`, `missing_component`, `too_many_signatures`, `bad_signature`, `expired`, `not_yet_valid`, `window_too_long`, `test_key`, `unsupported_alg`, `authority_mismatch`, `key_unavailable`, `missing_parameter`, `unsupported_component`, `alg_mismatch`, `unsupported_key`, `key_expired`, `key_not_yet_valid`.
 
 | Case | Reason |
 |---|---|
@@ -113,6 +117,16 @@ Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_ma
 | `alg` does not match the key's type | `alg_mismatch` |
 | The key's type, curve or RSA size is not accepted | `unsupported_key` |
 | The key is outside its `nbf` / `exp` | `key_not_yet_valid`, `key_expired` |
+
+Reason codes for `Unverified` with the method `user-agent`:
+
+| Case | Reason |
+|---|---|
+| `WithPublishedAddresses` is not in use | `address_not_checked` |
+| The operator does not list the client's address | `address_not_listed` |
+| The client's address is not public, or cannot be read | `address_unknown` |
+| The operator's list is not loaded | `list_unavailable` |
+| The registry has no list for the agent, with or without `WithPublishedAddresses` | `no_address_list` |
 
 ## 4. Stable-interface rules
 
@@ -137,8 +151,9 @@ Initial reason codes for `Unverified`: `malformed`, `missing_component`, `too_ma
 | `internal/sigbase` | RFC 9421 signature base construction |
 | `internal/verify` | Algorithm dispatch and checks: window, tag, components, authority, test keys |
 | `internal/jwk` | JWK parsing and RFC 7638 / RFC 8037 thumbprints |
-| `internal/directory` | Key directory fetch, cache, refresh, SSRF guard, directory-signature validation |
-| `internal/yearbook` | Registry loading and lookup: agent URL to name and operator |
+| `internal/directory` | Key directory fetch, cache, refresh, SSRF guard, directory-signature validation. Address lists and registry updates, through the same guard |
+| `internal/named` | Names in `User-Agent`, and the client's address |
+| `internal/yearbook` | Registry loading and validation |
 | `internal/canon` | Agent URL canonicalization |
 | `cmd/hallmonitor` | Sidecar binary: reverse proxy, nginx `auth_request` target, Envoy `ext_authz` target |
 | `cmd/hallmonitor-sign` | Signer and test client |
@@ -168,19 +183,32 @@ The hot path makes no network calls when keys are cached. Never fetch per reques
 
 The 5-minute floor on `no-store` is a deliberate departure from RFC 9111. ChatGPT's directory is served with `no-store` (checked 2026-12-29), and honoring it would mean one fetch per request. Record this in the README. The same check measured fetches of 170 to 440ms, which is why the inline timeout is 1s.
 
+Address lists, fetched only with `WithPublishedAddresses`:
+
+| Behavior | Specification |
+|---|---|
+| Which lists | Those in the registry. A request can never name one |
+| When | At startup and in the background, never while a request waits |
+| Format | JSON with `prefixes`, each an `ipv4Prefix` or an `ipv6Prefix`. Every listed operator that publishes addresses uses it. A single address needs no length, because Amazon writes them that way |
+| Rejected whole | A list with a private address, an IPv4 prefix shorter than /12, an IPv6 prefix shorter than /28, or an entry that cannot be read |
+| Limits | 1 MiB and 10,000 prefixes |
+| TTL | From `Cache-Control` / `Expires`. Floor 30 minutes, ceiling 24 hours |
+| Fetch failure | The last good list stays in use for 7 days after it was fetched. After that the reason is `list_unavailable` |
+| Warm start | Lists are not in the cache file |
+
 SSRF guard, applied to every fetch:
 - HTTPS only
 - no redirects
 - block private, loopback, link-local and multicast addresses, checked after DNS resolution and at connect time
-- 64 KiB response cap after decoding
+- 64 KiB response cap after decoding for key directories. Address lists and the registry have caps of their own
 - maximum 32 keys per directory
 - 5s wall-clock timeout for background fetches; 1s for inline fetches
 - require media type `application/http-message-signatures-directory+json` at the well-known path only. The draft sets no media type for other directory URLs
 
 ## 7. Verification flow
 
-1. If there is no `Signature-Input` or `Signature`, return `Unsigned`.
-2. Parse `Signature-Input` and `Signature`. Ignore every signature whose `tag` is not `web-bot-auth`. If none remain, return `Unsigned`.
+1. If there is no `Signature-Input` or `Signature`, identify the request by name, as described below.
+2. Parse `Signature-Input` and `Signature`. Ignore every signature whose `tag` is not `web-bot-auth`. If none remain, identify the request by name.
 3. Parse `Signature-Agent`. If it is missing or cannot be parsed, return `Unverified` with `malformed`.
 4. For each remaining signature label, cheapest checks first:
    - Check `created`, `expires`, the window limit and clock skew.
@@ -192,7 +220,17 @@ SSRF guard, applied to every fetch:
 6. Attach registry metadata: name, operator, listed.
 7. Return the `Result`. Log per-signature detail at debug level.
 
-If the signature headers themselves cannot be parsed, no tag can be read. Return `Unverified` with `malformed` only when the raw `Signature-Input` contains `web-bot-auth` or a `Signature-Agent` header is present. Otherwise return `Unsigned`.
+If the signature headers themselves cannot be parsed, no tag can be read. Return `Unverified` with `malformed` only when the raw `Signature-Input` contains `web-bot-auth` or a `Signature-Agent` header is present. Otherwise identify the request by name.
+
+A request without a Web Bot Auth signature is identified by name:
+
+1. Compare each word of `User-Agent` with the `user_agent` of every registry entry. Whole words only, and case counts. If none match, return `Unknown`. A listed address without a name is also `Unknown`, because it does not say which of the operator's services sent the request.
+2. If the entry has no list, return `Unverified` with `no_address_list`. Without `WithPublishedAddresses`, return `Unverified` with `address_not_checked`.
+3. Find the client's address. For a connection from a trusted proxy, read `X-Forwarded-For` from the right and take the first entry that is not a trusted proxy. An entry that cannot be read makes the address unknown. At most 32 entries are read.
+4. If the operator's list for that agent has the address, return `Verified` with the method `published-ip`. Otherwise return `Unverified`.
+5. If the request names several agents, a proven one wins. If none is proven, use the first.
+
+A signature that fails stays `Unverified`, even if the address matches. The caller must be able to see the failure.
 
 Agent URL rules:
 
@@ -211,10 +249,13 @@ Agent URL rules:
 
 - Modes: reverse proxy, nginx `auth_request` endpoint, Envoy `ext_authz` endpoint over HTTP (the gRPC version would need a third-party dependency).
 - In the nginx and Envoy modes, rebuild the original method, host and URI from headers the proxy sets. Read those headers only in those modes.
+- The client's address in nginx mode comes from `X-Original-Addr`, which nginx sets and which is not passed on. It does not come from `X-Forwarded-For`, because changing that header would break a signature that covers it. Without the header the address is unknown.
+- The client's address in Envoy mode comes from `X-Forwarded-For`, so Envoy's own address must be in `-trusted-proxies`.
 - Strip any inbound `Hallmonitor-*` headers before setting its own.
 - Headers set for the upstream: `Hallmonitor-Status`, `Hallmonitor-Method`, `Hallmonitor-Reason`, `Hallmonitor-Agent-Id`, `Hallmonitor-Agent-Name`, `Hallmonitor-Agent-Operator`, `Hallmonitor-Agent-Listed`, `Hallmonitor-Claimed-Agent-Id`. The `Hallmonitor-Agent-*` headers have a value only when the status is `verified`.
 - `-hostnames` is required. `*` accepts any host.
 - `-registry-updates=false` uses only the built-in registry.
+- `-published-addresses` and `-trusted-proxies` match the library's options.
 - Always passes the request through. Never returns 4xx because of a signature.
 - Endpoints: `/healthz`, `/readyz` (ready once the registry is preloaded), `/metrics`.
 - Ship a static binary, a Docker image, and integration guides for nginx, Envoy, Caddy, Traefik and CloudFront.
@@ -238,6 +279,21 @@ Entry fields:
 - first seen and last successful fetch
 - current key thumbprints
 - append-only key history
+- optional: `user_agent`, `addresses` (the URL of the operator's address list) and `id`
+
+An agent that publishes no keys is in `named_agents`, with an `id`, name, operator, `user_agent`, source, evidence and first-seen date. `addresses` is optional. Without it the agent can only be a claim, as for an operator that publishes no list. Older versions ignore that array.
+
+A wrong address list can prove the wrong sender, which a wrong name cannot. So an entry with one has extra rules:
+
+| Rule | Enforced by |
+|---|---|
+| In `named_agents`, the list or the evidence is on the domain in `id` or below it | `attendance`, and the library when it loads the registry |
+| A list outside that domain is linked from the evidence page. Amazon's lists are on `amzndevresources.com` | `attendance name` and `attendance check -base` |
+| For an agent that signs, the list is on a domain that the operator controls. Google's keys and list are on different domains | The reviewer |
+| `user_agent` is not a word that browsers send | `attendance`, and the library |
+| Two entries never share a `user_agent` | `attendance`, and the library |
+| CI fetches each new or changed list and prints it for the reviewer | `attendance check -base` |
+| The evidence is an operator's page that names both the `User-Agent` and the list | The reviewer |
 
 Format: the registry-draft URL list for interoperability, plus a JSON sidecar file for metadata.
 
@@ -250,7 +306,7 @@ Updates:
 | Default | On, including with `WithRegistryOnly`. `WithoutRegistryUpdates` turns it off |
 | Fallback | The last good list stays in use. The first one is built in |
 | Compatibility | The library ignores unknown fields and skips entries it cannot use. An incompatible format goes in a new file |
-| Signing | None. The registry supplies only names and URLs, and keys always come from the agent. The worst a wrong entry can do is mislabel an agent, and the owner approves every merge |
+| Signing | None. The registry supplies names, URLs and the location of address lists. Keys always come from the agent. A wrong entry can mislabel an agent or, for a caller that uses `WithPublishedAddresses`, prove the wrong sender. The owner approves every merge |
 
 ## 10. Acceptance criteria
 
@@ -340,7 +396,8 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 ## 13. Deferred
 
 - Automatic demo deploys from CI
-- Agents that do not sign (proposed in section 15)
+- Agents that neither sign nor name themselves (proposed in section 15)
+- Reading SAIL files, and with them `Claude-Agent` (section 15)
 - Shared cache (Redis) for fleets
 - Exposing per-signature detail in the public API
 - Platform-versus-agent roles if the spec formalizes them (would be an added `Platform *Agent` field)
@@ -354,7 +411,7 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 
 ## 15. Roadmap: agents that do not sign
 
-**Proposed, for the owner's review. None of this is built, and sections 1 to 12 stay in force until it is approved.**
+**Layers 1 to 3 are built, except reading SAIL files. The rest is proposed, for the owner's review. Sections 1 to 12 stay in force until it is approved.**
 
 Personal agents come first. A personal agent acts for one person: it browses, fills in forms and buys things. Most of them do not sign every request.
 
@@ -363,8 +420,8 @@ Hall Monitor is the name of the whole product. Web Bot Auth is the first way it 
 | Layer | Evidence | Answer | Where |
 |---|---|---|---|
 | 1. Signatures | Web Bot Auth | Proof | This library. Built |
-| 2. Declared names | The `User-Agent` names a known agent | A claim | This library, in `Claimed` |
-| 3. Published addresses | The request names an agent, and comes from an address that its operator publishes for it | Proof, weaker than a signature | This library, opt-in |
+| 2. Declared names | The `User-Agent` names a known agent | A claim | This library, in `Claimed`. Built |
+| 3. Published addresses | The request names an agent, and comes from an address that its operator publishes for it | Proof, weaker than a signature | This library, opt-in. Built for JSON lists |
 | 4. Poppy sessions | A `Poppy-Session` header signed for this request | Proof | This library, opt-in |
 | 5. Detection | Automation traces, network fingerprints, behavior, device signals | A probability, with reasons | A separate module |
 
@@ -392,43 +449,28 @@ What could identify each one, as of December 2026. Rows marked "survey" rest on 
 | Product | Hall Monitor | None |
 | Library | `hallmonitor` | None. No package is named after Web Bot Auth, and its code is in `internal/` |
 | Sidecar and headers | `hallmonitor`, `Hallmonitor-*` | None |
-| Identification method | `Result.Method`: `web-bot-auth`, then `user-agent`, `published-ip` and `poppy` | New values. `Method` is an open set |
+| Identification method | `Result.Method`: `web-bot-auth`, `user-agent` and `published-ip`, then `poppy` | A new value. `Method` is an open set |
 | Detection | Hall Monitor Detect: module `hallmonitor-detect`, package `detect` | New. Replaces the codename `waldo` |
-| README, repository description | Describe Hall Monitor by what it reports, and list Web Bot Auth as a method | Reworded when layer 3 ships |
 
-### Result
+### Order of evidence
 
-`Unsigned` becomes `Unknown`. When an address can also prove identity, a request without a signature can be `Verified`, so the old name would be wrong. The set still has three values.
+Web Bot Auth wins over a Poppy session, a Poppy session over an address, and an address over a declared name.
 
-| Status | Meaning |
-|---|---|
-| `Unknown` | Nothing in the request identifies its sender. This never means human |
-| `Unverified` | The request names an agent, and it is not proven |
-| `Verified` | The agent is proven, by the method in `Method` |
+### SAIL
 
-- Web Bot Auth wins over a Poppy session, a Poppy session over an address, and an address over a declared name.
-- A signature that fails is `Unverified`, even if the address matches. The caller must be able to see the failure.
+SAIL is a format for published addresses. It is an individual Internet-Draft, `draft-kelley-webbotauth-sail-00`, written for the Web Bot Auth working group. An operator serves one file at `/.well-known/sail`. Claude's covers its hosted browser. OpenAI's covers its connectors, and not ChatGPT's agents.
 
-### Layers 2 and 3: names and published addresses
-
-They ship together, because an address proves nothing without a name. The proof is that the request claims an agent and comes from an address listed for that agent.
-
-SAIL is the preferred format. It is an individual Internet-Draft, `draft-kelley-webbotauth-sail-00`, written for the Web Bot Auth working group. An operator serves one file at `/.well-known/sail`. Claude's covers its hosted browser. OpenAI's covers its connectors, and not ChatGPT's agents. Other operators publish lists in formats of their own.
+It says more than the JSON lists do:
 
 | Request | Result |
 |---|---|
-| Names an agent, from an address listed for it | `Verified` |
 | Names an agent whose list is marked `exhaustive`, from another address | `Unverified`, with a reason code for a refuted claim |
 | Names an agent from an address that its operator lists as `exclusive` to other services | `Unverified`, with the same reason code |
-| Names an agent, from another address, with neither mark | `Unverified`, with a reason code that says only that the address is not listed |
+| Names an agent, from another address, with neither mark | `Unverified` with `address_not_listed` |
 | Names no agent, from a listed address | `Unknown`. SAIL gives no basis for labeling it |
 
-- Layer 3 is opt-in. A caller that trusts `Agent` today trusts a signature, and an address is weaker evidence.
 - `exclusive` covers only the operator's own services. It does not say that nobody else uses the address. A list of shared addresses, such as a cloud provider's general ranges, is not accepted.
-- The identity is the operator's domain and the agent's name together. The domain comes from the registry. It never comes from a URL in the request, because an impostor can put its own there.
-- The registry gains the URL of each list, in a new field that older versions ignore. A wrong list URL could verify the wrong sender, which a wrong name cannot do. Such an entry needs stricter review: the URL must be on a domain that the operator controls.
-- The library must know the client's real address. Behind a proxy, the caller must say which proxies to trust. A wrong setting lets anyone forge an address, so there is no default that reads `X-Forwarded-For`.
-- Lists are fetched in the background through the SSRF guard. A document is used until it expires, for 30 days at most, and is refreshed no more than once every 30 minutes.
+- A document is used until it expires, for 30 days at most, and is refreshed no more than once every 30 minutes.
 
 ### Layer 4: Poppy sessions
 
@@ -460,11 +502,9 @@ Rules:
 
 | Step | Contents | Done when |
 |---|---|---|
-| 1 | Test a real signing agent against the demo | The result, and whether third-party requests are signed, are recorded |
-| 2 | Settle the import path. Rename `Unsigned` to `Unknown` in the library, sidecar, demo and docs | Released as v0.3.0 |
-| 3 | Layers 2 and 3, starting with SAIL and `Claude-Agent`, then the operators with their own formats | A real `Claude-Agent` request is `Verified`. Every new reason code has a test, and every new parser has a fuzz target |
-| 4 | Hall Monitor Detect prototype, on agents in the person's own browser | It reports a measured false positive rate on real traffic |
-| 5 | Layer 4 | A real agent's Poppy session is `Verified` |
+| 1 | Read SAIL files, and add `Claude-Agent` | A real `Claude-Agent` request is `Verified`. The new reason code has a test, and the parser has a fuzz target |
+| 2 | Hall Monitor Detect prototype, on agents in the person's own browser | It reports a measured false positive rate on real traffic |
+| 3 | Layer 4 | A real agent's Poppy session is `Verified` |
 
 Layer 4 is last because it needs both sides to adopt it, and because it does not cover browsers. It moves up if a user of Hall Monitor publishes `poppy.json`.
 
@@ -472,8 +512,6 @@ Layer 4 is last because it needs both sides to adopt it, and because it does not
 
 | Decision | Options | Recommendation |
 |---|---|---|
-| Import path | Keep `github.com/cabmorris/hallmonitor`, move to a GitHub organization, or use a domain that the owner holds | A domain, if there is one. The import path is in every user's code, and changing it later breaks them all. A domain keeps working if the repository moves |
-| One agent, several methods | Give an agent one ID for all methods, or one per method | One ID, set in the registry. An agent without a signing key needs an ID that does not depend on a key directory |
 | Reading SAIL | SAIL files are TOML, which the standard library cannot read. Write a small parser in `internal/`, or allow a TOML dependency | A small parser. It rejects the whole file on anything it does not understand, and gets a fuzz target |
 | SAIL redirects | The draft says to follow up to five redirects. The SSRF guard follows none | Keep the guard. The registry stores the domain that answers directly, as `claude.com` does |
 | Detect's license | Open source, private rules with an open engine, or private | Decide after the prototype |

@@ -25,7 +25,7 @@ func NewContext(ctx context.Context, res Result) context.Context {
 }
 
 // FromContext returns the Result that Middleware or NewContext stored in ctx.
-// The second value is false if there is none, and the Result is then Unsigned.
+// The second value is false if there is none, and the Result is then Unknown.
 func FromContext(ctx context.Context) (Result, bool) {
 	r, ok := ctx.Value(contextKey{}).(Result)
 	return r, ok

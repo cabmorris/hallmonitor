@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strings"
 	"time"
 
 	"github.com/cabmorris/hallmonitor/internal/canon"
+	"github.com/cabmorris/hallmonitor/internal/named"
 	"github.com/cabmorris/hallmonitor/internal/verify"
 )
 
@@ -21,6 +23,8 @@ type config struct {
 	trustForwardedHost bool
 	registryOnly       bool
 	noRegistryUpdates  bool
+	publishedAddresses bool
+	trustedProxies     []netip.Prefix
 	static             verify.StaticKeys
 	maxValidity        time.Duration
 	fetchTimeout       time.Duration
@@ -70,6 +74,46 @@ func WithTrustForwardedHost() Option {
 	return func(c *config) { c.trustForwardedHost = true }
 }
 
+// WithPublishedAddresses also proves an agent by its address. A request that is
+// not signed is Verified if its User-Agent names an agent in the registry, and it
+// comes from an address that the agent's operator publishes. Result.Method is
+// then "published-ip".
+//
+// This is weaker than a signature, so it is off by default. Without it, a request
+// that names an agent is Unverified with reason address_not_checked.
+//
+// The lists are downloaded when New is called, and then in the background. Until
+// a list is loaded, the reason is list_unavailable. Behind a proxy, use
+// WithTrustedProxies too.
+func WithPublishedAddresses() Option {
+	return func(c *config) { c.publishedAddresses = true }
+}
+
+// WithTrustedProxies names the proxies in front of this server, as addresses or
+// prefixes such as "10.0.0.0/8". For a request from one of them, the client's
+// address is read from X-Forwarded-For. It is the last entry there that is not
+// one of these proxies.
+//
+// Each proxy must append the address it received the request from, or replace the
+// header with it. List only your own proxies: anyone else in the list can choose
+// the address that WithPublishedAddresses checks. Without this option,
+// X-Forwarded-For is never read.
+func WithTrustedProxies(proxies ...string) Option {
+	return func(c *config) {
+		if len(proxies) == 0 {
+			c.fail("WithTrustedProxies needs at least one address or prefix")
+		}
+		for _, s := range proxies {
+			p, err := named.ParseProxy(s)
+			if err != nil {
+				c.fail("invalid proxy %q: want an address or a prefix such as 10.0.0.0/8", s)
+				continue
+			}
+			c.trustedProxies = append(c.trustedProxies, p)
+		}
+	}
+}
+
 // WithRegistryOnly verifies only agents in the registry, and agents given to
 // WithStaticKeys. Other signed requests are Unverified with reason
 // key_unavailable, and their keys are not fetched.
@@ -80,7 +124,8 @@ func WithRegistryOnly() Option {
 // WithoutRegistryUpdates uses only the registry that is built into this version.
 // By default, a Monitor downloads the newest registry from this project's GitHub
 // repository when it starts and about once a day. Without updates, agents added
-// later still verify, but without a name, and not with WithRegistryOnly.
+// later still verify by signature, but without a name, and not with
+// WithRegistryOnly.
 func WithoutRegistryUpdates() Option {
 	return func(c *config) { c.noRegistryUpdates = true }
 }

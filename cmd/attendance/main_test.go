@@ -41,14 +41,30 @@ func (w web) fetch(_ context.Context, u canon.URL) (*directory.Response, error) 
 }
 
 type fixture struct {
-	t   *testing.T
-	dir string
-	web web
-	day int
+	t     *testing.T
+	dir   string
+	web   web
+	day   int
+	lists map[string]bool // address lists that can be fetched
+	pages map[string]string
+}
+
+func (f *fixture) fetchPage(_ context.Context, url string) ([]byte, error) {
+	if page, ok := f.pages[url]; ok {
+		return []byte(page), nil
+	}
+	return nil, errors.New("status 404")
+}
+
+func (f *fixture) fetchList(_ context.Context, url string) (*directory.AddressList, error) {
+	if !f.lists[url] {
+		return nil, errors.New("status 404")
+	}
+	return directory.ParseAddressList([]byte(`{"prefixes":[{"ipv4Prefix":"8.8.8.0/24"}]}`))
 }
 
 func newFixture(t *testing.T) *fixture {
-	f := &fixture{t, t.TempDir(), web{}, 1}
+	f := &fixture{t, t.TempDir(), web{}, 1, map[string]bool{}, map[string]string{}}
 	if err := save(f.dir, &yearbook.File{Version: 1, Agents: []yearbook.Agent{}}); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +73,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) run(args ...string) (string, error) {
 	var out bytes.Buffer
-	a := &app{f.web.fetch, func() time.Time { return time.Date(2026, 12, f.day, 0, 0, 0, 0, time.UTC) },
+	a := &app{f.web.fetch, f.fetchList, f.fetchPage, func() time.Time { return time.Date(2026, 12, f.day, 0, 0, 0, 0, time.UTC) },
 		strings.NewReader("# candidates\na.example\nA.example # twice\nmissing.example\n"), &out, &out}
 	err := a.run(context.Background(), append([]string{args[0], "-dir", f.dir}, args[1:]...))
 	return out.String(), err
@@ -202,4 +218,125 @@ func TestCheckHistoryAndList(t *testing.T) {
 	if _, err := f.run("attend"); err == nil {
 		t.Error("an unknown command was accepted")
 	}
+}
+
+func TestName(t *testing.T) {
+	f := newFixture(t)
+	url, list := "https://a.example"+canon.WellKnownPath, "https://lists.a.example/bot.json"
+	f.web[url], f.lists[list] = []string{keyA}, true
+	f.must(add("probe", url)...)
+	base := f.snapshot()
+	named := func(ua, list, target string) []string {
+		return []string{"name", "-user-agent", ua, "-addresses", list, "-name", "Bot", "-operator", "Example",
+			"-source", "operator-doc", "-evidence", "https://a.example/bot", target}
+	}
+
+	f.must("name", "-user-agent", "SignedBot", "-addresses", list, url)
+	f.must(named("NamedBot", list, "a.example")...)
+	r := f.registry()
+	if e := r.Find(url); e.UserAgent != "SignedBot" || e.Addresses != list || e.ID != "" {
+		t.Errorf("got %+v", e)
+	}
+	if e := r.FindNamed("a.example/NamedBot"); e == nil || e.FirstSeen != "2026-12-01" || e.Addresses != list {
+		t.Errorf("got %+v", e)
+	}
+	before := f.snapshot()
+	for name, args := range map[string][]string{
+		"twice":                named("NamedBot", list, "a.example"),
+		"User-Agent in use":    named("SignedBot", list, "a.example"),
+		"a browser's token":    named("Chrome", list, "a.example"),
+		"list elsewhere":       named("OtherBot", list, "b.example"),
+		"lookalike domain":     named("OtherBot", list, "s.a.example"),
+		"list not there":       named("OtherBot", "https://a.example/none", "a.example"),
+		"http list":            named("OtherBot", "http://a.example/bot.json", "a.example"),
+		"unknown agent URL":    {"name", "-user-agent", "OtherBot", "-addresses", list, "https://b.example/keys"},
+		"new name for a known": named("OtherBot", list, url),
+		"no target":            {"name", "-user-agent", "OtherBot", "-addresses", list},
+	} {
+		if _, err := f.run(args...); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if out := f.must("check", "-base", before); strings.Contains(out, "REVIEW") {
+		t.Errorf("a list that did not change needs review: %q", out)
+	}
+
+	// Each new list is fetched and shown to the reviewer.
+	out := f.must("check", "-base", base)
+	for _, ua := range []string{"SignedBot", "NamedBot"} {
+		if !strings.Contains(out, "REVIEW "+ua+" is proven by 1 address ranges in "+list) {
+			t.Errorf("no review line for %s: %q", ua, out)
+		}
+	}
+	f.lists[list] = false
+	if _, err := f.run("check", "-base", base); err == nil {
+		t.Error("a new list that cannot be fetched was accepted")
+	}
+	if out := f.must("refresh"); !strings.Contains(out, "NamedBot: "+list+": status 404") {
+		t.Errorf("got %q", out)
+	}
+
+	// An agent that starts to sign keeps its ID.
+	r = f.registry()
+	moved := r.Agents[0]
+	moved.URL, moved.ID, moved.UserAgent = "https://a.example/keys", "a.example/NamedBot", "NamedBot"
+	r.Agents, r.NamedAgents = append(r.Agents, moved), nil
+	if err := save(f.dir, r); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.must("check", "-base", before); strings.Contains(out, "removed") {
+		t.Errorf("got %q", out)
+	}
+	after := f.snapshot()
+	r.Find(moved.URL).ID = ""
+	if err := save(f.dir, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("check", "-base", after); err == nil {
+		t.Error("a changed ID was accepted")
+	}
+}
+
+func TestNameWithoutAList(t *testing.T) {
+	f := newFixture(t)
+	base := f.snapshot()
+	if _, err := f.run("name", "-user-agent", "ClaimBot", "a.example"); err == nil {
+		t.Error("no name or evidence: no error")
+	}
+	f.must("name", "-user-agent", "ClaimBot", "-name", "Bot", "-operator", "Example", "-source", "operator-doc",
+		"-evidence", "https://b.example/bot", "a.example")
+	if out := f.must("check", "-base", base); !strings.Contains(out, "REVIEW ClaimBot can only be a claim") {
+		t.Errorf("got %q", out)
+	}
+	if out := f.must("refresh"); strings.Contains(out, "ClaimBot") {
+		t.Errorf("got %q", out)
+	}
+	if out := f.must("check", "-base", f.snapshot()); strings.Contains(out, "REVIEW") {
+		t.Errorf("got %q", out)
+	}
+}
+
+// Only the operator's own page can tie a list on another domain to the operator.
+func TestListOnAnotherDomain(t *testing.T) {
+	f := newFixture(t)
+	base := f.snapshot()
+	list, page := "https://cdn.example/bot.json", "https://docs.a.example/bot"
+	f.lists[list] = true
+	args := []string{"name", "-user-agent", "CrawlBot", "-addresses", list, "-name", "Bot", "-operator", "Example",
+		"-source", "operator-doc", "-evidence", page, "a.example"}
+	if _, err := f.run(args...); err == nil {
+		t.Error("no page: no error")
+	}
+	f.pages[page] = "<a href=https://cdn.example/other.json>"
+	if _, err := f.run(args...); err == nil {
+		t.Error("no link: no error")
+	}
+	f.pages[page] = `<a href="` + list + `">addresses</a>`
+	f.must(args...)
+	f.must("check", "-base", base)
+	delete(f.pages, page)
+	if _, err := f.run("check", "-base", base); err == nil {
+		t.Error("the evidence was not checked again")
+	}
+	f.must("check", "-base", f.snapshot())
 }

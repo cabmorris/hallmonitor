@@ -405,7 +405,7 @@ func TestFetchLimits(t *testing.T) {
 func TestEviction(t *testing.T) {
 	k := newJWK(t)
 	pin := agentURL(t, "https://pin.example.com/k")
-	e := newEnv(t, Config{Pinned: []canon.URL{pin}})
+	e := newEnv(t, Config{Pinned: Pins{Agents: []canon.URL{pin}}})
 	e.site("/k", k)
 	e.d.maxAgents = 2
 	at := func(host string) canon.URL { return agentURL(t, "https://"+host+".example.com/k") }
@@ -432,7 +432,7 @@ func TestPinned(t *testing.T) {
 	for i := range 6 { // more than the limit for one host
 		pins = append(pins, agentURL(t, fmt.Sprintf("https://a.example.com/k?%d", i)))
 	}
-	e := newEnv(t, Config{Pinned: pins, PinnedOnly: true})
+	e := newEnv(t, Config{Pinned: Pins{Agents: pins}, PinnedOnly: true})
 	s := e.site("/k", k)
 	e.d.start()
 	select {
