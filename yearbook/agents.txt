@@ -5,7 +5,6 @@ https://agent.rtrvr.ai/.well-known/http-message-signatures-directory
 https://ahrefs.com/.well-known/http-message-signatures-directory
 https://api.anchorbrowser.io/.well-known/http-message-signatures-directory
 https://api.apify.com/.well-known/http-message-signatures-directory
-https://api.cursor.com/.well-known/http-message-signatures-directory
 https://api.firecrawl.dev/.well-known/http-message-signatures-directory
 https://api.manus.ai/.well-known/http-message-signatures-directory
 https://api.manus.im/.well-known/http-message-signatures-directory
@@ -20,7 +19,6 @@ https://chatgpt.com/.well-known/http-message-signatures-directory
 https://cloudsurf.shopify.io/.well-known/http-message-signatures-directory
 https://content-ai-crawler.adobe.io/.well-known/http-message-signatures-directory
 https://crawler.exa.ai/.well-known/http-message-signatures-directory
-https://cursorusercontent.com/.well-known/http-message-signatures-directory
 https://exaconnect.crawler.exa.ai/.well-known/http-message-signatures-directory
 https://exauser-images.crawler.exa.ai/.well-known/http-message-signatures-directory
 https://exauser.crawler.exa.ai/.well-known/http-message-signatures-directory

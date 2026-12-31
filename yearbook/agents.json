@@ -127,25 +127,6 @@
       ]
     },
     {
-      "url": "https://api.cursor.com/.well-known/http-message-signatures-directory",
-      "name": "Cursor",
-      "operator": "Cursor",
-      "source": "probe",
-      "evidence": "https://api.cursor.com/.well-known/http-message-signatures-directory",
-      "first_seen": "2026-12-30",
-      "last_fetch": "2026-12-30",
-      "keys": [
-        "Vuxu4khgzIe0b30Nd6hq2envAuVBFMTDqorSNIUb_Oo"
-      ],
-      "history": [
-        {
-          "date": "2026-12-30",
-          "change": "added",
-          "thumbprint": "Vuxu4khgzIe0b30Nd6hq2envAuVBFMTDqorSNIUb_Oo"
-        }
-      ]
-    },
-    {
       "url": "https://api.firecrawl.dev/.well-known/http-message-signatures-directory",
       "name": "Firecrawl",
       "operator": "Firecrawl",
@@ -444,25 +425,6 @@
           "date": "2026-12-30",
           "change": "added",
           "thumbprint": "sDCpsJpgItYcmF_KhZozOUGIGL6a49yxE3f0yQR5SIA"
-        }
-      ]
-    },
-    {
-      "url": "https://cursorusercontent.com/.well-known/http-message-signatures-directory",
-      "name": "Cursor",
-      "operator": "Cursor",
-      "source": "probe",
-      "evidence": "https://cursorusercontent.com/.well-known/http-message-signatures-directory",
-      "first_seen": "2026-12-30",
-      "last_fetch": "2026-12-30",
-      "keys": [
-        "Vuxu4khgzIe0b30Nd6hq2envAuVBFMTDqorSNIUb_Oo"
-      ],
-      "history": [
-        {
-          "date": "2026-12-30",
-          "change": "added",
-          "thumbprint": "Vuxu4khgzIe0b30Nd6hq2envAuVBFMTDqorSNIUb_Oo"
         }
       ]
     },
