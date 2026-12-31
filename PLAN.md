@@ -126,6 +126,7 @@ Reason codes for `Unverified` with the method `user-agent`:
 | The operator does not list the client's address | `address_not_listed` |
 | The client's address is not public, or cannot be read | `address_unknown` |
 | The operator's list is not loaded | `list_unavailable` |
+| The registry has no list for the agent, with or without `WithPublishedAddresses` | `no_address_list` |
 
 ## 4. Stable-interface rules
 
@@ -188,7 +189,7 @@ Address lists, fetched only with `WithPublishedAddresses`:
 |---|---|
 | Which lists | Those in the registry. A request can never name one |
 | When | At startup and in the background, never while a request waits |
-| Format | JSON with `prefixes`, each an `ipv4Prefix` or an `ipv6Prefix`. OpenAI, Perplexity, Google and Mistral use it |
+| Format | JSON with `prefixes`, each an `ipv4Prefix` or an `ipv6Prefix`. Every listed operator that publishes addresses uses it. A single address needs no length, because Amazon writes them that way |
 | Rejected whole | A list with a private address, an IPv4 prefix shorter than /12, an IPv6 prefix shorter than /28, or an entry that cannot be read |
 | Limits | 1 MiB and 10,000 prefixes |
 | TTL | From `Cache-Control` / `Expires`. Floor 30 minutes, ceiling 24 hours |
@@ -224,7 +225,7 @@ If the signature headers themselves cannot be parsed, no tag can be read. Return
 A request without a Web Bot Auth signature is identified by name:
 
 1. Compare each word of `User-Agent` with the `user_agent` of every registry entry. Whole words only, and case counts. If none match, return `Unknown`. A listed address without a name is also `Unknown`, because it does not say which of the operator's services sent the request.
-2. Without `WithPublishedAddresses`, return `Unverified` with `address_not_checked`.
+2. If the entry has no list, return `Unverified` with `no_address_list`. Without `WithPublishedAddresses`, return `Unverified` with `address_not_checked`.
 3. Find the client's address. For a connection from a trusted proxy, read `X-Forwarded-For` from the right and take the first entry that is not a trusted proxy. An entry that cannot be read makes the address unknown. At most 32 entries are read.
 4. If the operator's list for that agent has the address, return `Verified` with the method `published-ip`. Otherwise return `Unverified`.
 5. If the request names several agents, a proven one wins. If none is proven, use the first.
@@ -280,13 +281,14 @@ Entry fields:
 - append-only key history
 - optional: `user_agent`, `addresses` (the URL of the operator's address list) and `id`
 
-An agent that publishes no keys is in `named_agents`, with an `id`, name, operator, `user_agent`, `addresses`, source, evidence and first-seen date. Older versions ignore that array.
+An agent that publishes no keys is in `named_agents`, with an `id`, name, operator, `user_agent`, source, evidence and first-seen date. `addresses` is optional. Without it the agent can only be a claim, as for an operator that publishes no list. Older versions ignore that array.
 
 A wrong address list can prove the wrong sender, which a wrong name cannot. So an entry with one has extra rules:
 
 | Rule | Enforced by |
 |---|---|
-| In `named_agents`, the list is on the domain in `id` or below it | `attendance`, and the library when it loads the registry |
+| In `named_agents`, the list or the evidence is on the domain in `id` or below it | `attendance`, and the library when it loads the registry |
+| A list outside that domain is linked from the evidence page. Amazon's lists are on `amzndevresources.com` | `attendance name` and `attendance check -base` |
 | For an agent that signs, the list is on a domain that the operator controls. Google's keys and list are on different domains | The reviewer |
 | `user_agent` is not a word that browsers send | `attendance`, and the library |
 | Two entries never share a `user_agent` | `attendance`, and the library |

@@ -51,7 +51,7 @@ Hall Monitor identifies bots and agents from HTTP requests, by Web Bot Auth sign
 - Never import data from Cloudflare Radar or any other non-commercial-licensed source.
 - Installed versions download `yearbook/agents.json` from `main`. Never make a change that an older version cannot read: add fields, but do not rename, remove or change the meaning of `version`, `url`, `name` and `operator`. An incompatible format goes in a new file.
 - The library uses only names, URLs, `User-Agent` words and the location of address lists from the registry. It must never take keys or addresses from it.
-- An address list must be on the operator's own domain, and an operator's page must link it to the `User-Agent`. A wrong one proves the wrong sender.
+- An address list must be on the operator's own domain, or linked from a page there, and that page must also give the `User-Agent`. A wrong one proves the wrong sender.
 - Passive discovery stays local by default. Anything sent off the host must be opt-in.
 
 ## Demo rules

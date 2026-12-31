@@ -99,6 +99,7 @@ const (
 	reasonAddressNotListed  = "address_not_listed"
 	reasonAddressUnknown    = "address_unknown"
 	reasonListUnavailable   = "list_unavailable"
+	reasonNoAddressList     = "no_address_list"
 )
 
 // Result is what a request says about its sender.
@@ -159,6 +160,7 @@ type Result struct {
 	//	address_not_listed     the operator does not list the client's address
 	//	address_unknown        the client's address is private or unreadable; see WithTrustedProxies
 	//	list_unavailable       the operator's address list is not loaded
+	//	no_address_list        the registry has no address list for the agent, so it cannot be proven
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -200,7 +202,7 @@ type registry struct {
 // namedAgent is an agent that requests can name in User-Agent.
 type namedAgent struct {
 	Agent
-	list string // the URL of its operator's address list
+	list string // the URL of its operator's address list, or empty
 }
 
 //go:embed yearbook/agents.json
@@ -296,7 +298,7 @@ func (m *Monitor) setRegistry(known []yearbook.Entry) (pins directory.Pins) {
 		}
 		if e.UserAgent != "" {
 			next.byUserAgent[e.UserAgent] = namedAgent{a, e.Addresses}
-			if m.addresses {
+			if m.addresses && e.Addresses != "" {
 				pins.AddressLists = append(pins.AddressLists, e.Addresses)
 			}
 		}
@@ -373,6 +375,9 @@ func (m *Monitor) identifyNamed(r *http.Request) Result {
 // checkAddress returns why addr does not prove that a request came from the
 // operator of the list, or "" if it does.
 func (m *Monitor) checkAddress(list string, addr netip.Addr) string {
+	if list == "" {
+		return reasonNoAddressList
+	}
 	if !m.addresses {
 		return reasonAddressNotChecked
 	}

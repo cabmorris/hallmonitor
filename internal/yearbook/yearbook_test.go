@@ -182,7 +182,7 @@ func FuzzYearbook(f *testing.F) {
 		entries, err := Entries(data)
 		for _, e := range entries {
 			if err != nil || !validName(e.Name) || !validName(e.Operator) || e.URL.Key != e.URL.ID || e.ID == "" ||
-				(e.UserAgent == "") != (e.Addresses == "") || (e.URL.ID == "" && !matchesID(e.ID, e.UserAgent, e.Addresses)) {
+				(e.UserAgent == "" && e.Addresses != "") || (e.URL.ID == "" && !validID(e.ID)) {
 				t.Fatalf("got an unusable entry: %+v, %v", e, err)
 			}
 		}
@@ -230,17 +230,20 @@ func TestNamedAgents(t *testing.T) {
 
 	// Both readers refuse these, because each could prove the wrong sender.
 	for name, change := range map[string]func(*NamedAgent){
-		"no ID":                    func(a *NamedAgent) { a.ID = "" },
-		"ID without a domain":      func(a *NamedAgent) { a.ID = "/ExampleBot" },
-		"ID for another name":      func(a *NamedAgent) { a.ID = "a.example/OtherBot" },
-		"ID with a top domain":     func(a *NamedAgent) { a.ID = "example/ExampleBot" },
-		"upper-case domain":        func(a *NamedAgent) { a.ID = "A.example/ExampleBot" },
-		"list on another domain":   func(a *NamedAgent) { a.Addresses = "https://b.example/bot.json" },
-		"list on a similar name":   func(a *NamedAgent) { a.Addresses = "https://nota.example/bot.json" },
-		"list with a user":         func(a *NamedAgent) { a.Addresses = "https://a.example@b.example/bot.json" },
+		"no ID":                  func(a *NamedAgent) { a.ID = "" },
+		"ID without a domain":    func(a *NamedAgent) { a.ID = "/ExampleBot" },
+		"ID for another name":    func(a *NamedAgent) { a.ID = "a.example/OtherBot" },
+		"ID with a top domain":   func(a *NamedAgent) { a.ID = "example/ExampleBot" },
+		"upper-case domain":      func(a *NamedAgent) { a.ID = "A.example/ExampleBot" },
+		"list on another domain": func(a *NamedAgent) { a.Addresses, a.Evidence = "https://b.example/bot.json", "https://b.example/bot" },
+		"list on a similar name": func(a *NamedAgent) {
+			a.Addresses, a.Evidence = "https://nota.example/bot.json", "https://nota.example/bot"
+		},
+		"list with a user": func(a *NamedAgent) {
+			a.Addresses, a.Evidence = "https://a.example@b.example/bot.json", "https://b.example/bot"
+		},
 		"http list":                func(a *NamedAgent) { a.Addresses = "http://a.example/bot.json" },
 		"list with a query":        func(a *NamedAgent) { a.Addresses += "?v=1" },
-		"no list":                  func(a *NamedAgent) { a.Addresses = "" },
 		"browser's word":           func(a *NamedAgent) { a.UserAgent, a.ID = "Chrome", "a.example/Chrome" },
 		"short word":               func(a *NamedAgent) { a.UserAgent, a.ID = "Bot", "a.example/Bot" },
 		"two words":                func(a *NamedAgent) { a.UserAgent, a.ID = "Example Bot", "a.example/Example Bot" },
@@ -253,6 +256,22 @@ func TestNamedAgents(t *testing.T) {
 		}
 		if got, _ := Entries(namedFile(a)); len(got) != 0 {
 			t.Errorf("%s: Entries accepted %+v", name, got)
+		}
+	}
+
+	// An agent without a list is a claim. A list can be elsewhere if the evidence
+	// is on the operator's domain.
+	for _, list := range []string{"", "https://b.example/bot.json"} {
+		a := namedAgent()
+		a.Addresses = list
+		if _, err := Parse(namedFile(a)); err != nil {
+			t.Errorf("%q: %v", list, err)
+		}
+		if got, _ := Entries(namedFile(a)); len(got) != 1 || got[0].Addresses != list {
+			t.Errorf("%q: got %+v", list, got)
+		}
+		if a.ListElsewhere() != (list != "") {
+			t.Errorf("%q: got %v", list, a.ListElsewhere())
 		}
 	}
 
@@ -282,7 +301,6 @@ func TestSigningAgentWithAName(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	for name, change := range map[string]func(*Agent){
-		"name without a list": func(a *Agent) { a.Addresses = "" },
 		"list without a name": func(a *Agent) { a.UserAgent = "" },
 		"invalid ID":          func(a *Agent) { a.ID = "junk" },
 	} {

@@ -37,8 +37,8 @@ To change or remove your entry, open a pull request or an issue.
 
 ## Add an agent that does not sign
 
-An agent without keys needs a word in `User-Agent` that names it, and a public
-list of the addresses that it sends from.
+An agent without keys needs a word in `User-Agent` that names it. To be more than
+a claim, it also needs a public list of the addresses that it sends from.
 
 ```sh
 go run ./cmd/attendance name -user-agent ExampleBot \
@@ -50,7 +50,8 @@ go run ./cmd/attendance name -user-agent ExampleBot \
 
 - Its ID is `example.com/ExampleBot`. It never changes, even if the agent starts to sign.
 - The list is JSON: `{"prefixes": [{"ipv4Prefix": "192.0.2.0/24"}]}`, with `ipv6Prefix` for IPv6.
-- The list must be on the domain in the ID, or a subdomain of it.
+- Leave out `-addresses` if there is no list. The agent is then always `unverified`.
+- The list must be on the domain in the ID, or a subdomain of it. A list elsewhere is accepted if the evidence page is on that domain and links to the list. CI checks the link.
 - The evidence must be a page on the operator's site that gives both the `User-Agent` and the list.
 - List only addresses that the agent sends from. A cloud provider's shared ranges are not accepted.
 

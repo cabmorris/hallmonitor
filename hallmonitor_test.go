@@ -222,7 +222,8 @@ func setNamedRegistry(t testing.TB) {
 	old := bridge.Registry
 	bridge.Registry = fmt.Appendf(nil, `{"version":1,
 		"agents":[{"url":%q,"name":"Signed Bot","operator":"Example","user_agent":"SignedBot","addresses":%q}],
-		"named_agents":[{"id":"127.0.0.1/NamedBot","name":"Named Bot","operator":"Example","user_agent":"NamedBot","addresses":%q}]}`,
+		"named_agents":[{"id":"127.0.0.1/NamedBot","name":"Named Bot","operator":"Example","user_agent":"NamedBot","addresses":%q},
+			{"id":"a.example/ClaimBot","name":"Claim Bot","operator":"Example","user_agent":"ClaimBot"}]}`,
 		testAgent, signedList, namedList)
 	t.Cleanup(func() { bridge.Registry = old })
 }
@@ -248,6 +249,7 @@ func TestNamedAgents(t *testing.T) {
 	}
 	namedBot := &Agent{"127.0.0.1/NamedBot", "Named Bot", "Example", true}
 	signedBot := &Agent{testAgent, "Signed Bot", "Example", true}
+	claimBot := &Agent{"a.example/ClaimBot", "Claim Bot", "Example", true}
 	claim := func(a *Agent, reason string) Result {
 		return Result{Status: Unverified, Claimed: a, Method: "user-agent", Reason: reason}
 	}
@@ -276,6 +278,9 @@ func TestNamedAgents(t *testing.T) {
 		"no header behind a proxy":     {proxied, bot, "10.0.0.1:1", "", "", claim(namedBot, "address_unknown")},
 		"two names, neither proven":    {on, "SignedBot NamedBot", "1.1.1.1:1", "", "", claim(signedBot, "address_not_listed")},
 		"two names, the second proven": {on, "SignedBot NamedBot", "8.8.8.8:1", "", "", proof(namedBot)},
+		"no list":                      {on, "ClaimBot/1.0", "8.8.8.8:1", "", "", claim(claimBot, "no_address_list")},
+		"no list, checks off":          {off, "ClaimBot/1.0", "8.8.8.8:1", "", "", claim(claimBot, "no_address_list")},
+		"no list, then proven":         {on, "ClaimBot NamedBot", "8.8.8.8:1", "", "", proof(namedBot)},
 		"signs, but did not":           {on, "SignedBot/1.0", "9.9.9.9:1", "", "", proof(signedBot)},
 		"signature wins":               {on, bot, "8.8.8.8:1", "", "site.example", Result{Status: Verified, Agent: signedBot, Method: "web-bot-auth"}},
 		"a failed signature wins too":  {on, "SignedBot/1.0", "9.9.9.9:1", "", "other.example", Result{Status: Unverified, Claimed: signedBot, Method: "web-bot-auth", Reason: "bad_signature"}},

@@ -85,13 +85,20 @@ monitor, err := hallmonitor.New(
 )
 ```
 
-| Agent | `User-Agent` contains | ID |
+| Operator | Names in `User-Agent` | Can be proven by address |
 |---|---|---|
-| ChatGPT-User | `ChatGPT-User` | `openai.com/ChatGPT-User` |
-| Google-Agent | `Google-Agent` | `https://agent.bot.goog/.well-known/http-message-signatures-directory` |
-| MistralAI-User | `MistralAI-User` | `mistral.ai/MistralAI-User` |
-| Perplexity-User | `Perplexity-User` | `perplexity.ai/Perplexity-User` |
+| Amazon | `Amazonbot`, `Amzn-SearchBot`, `Amzn-User` | Yes |
+| Anthropic | `Claude-SearchBot`, `Claude-User`, `ClaudeBot` | Yes |
+| Google | `Google-Agent`, `Googlebot` | Yes |
+| Meta | `meta-externalagent`, `meta-externalfetcher`, `meta-webindexer` | No |
+| Mistral AI | `MistralAI-Index`, `MistralAI-User` | Yes |
+| OpenAI | `ChatGPT-User`, `GPTBot`, `OAI-SearchBot` | Yes |
+| Perplexity | `Perplexity-User`, `PerplexityBot` | Yes |
+| Others | `AhrefsBot`, `Applebot`, `bingbot`, `CCBot`, `DuckAssistBot` | Yes |
+| ByteDance | `Bytespider` | No |
 
+- An agent without an address list is always `unverified`, with the reason `no_address_list`.
+- Anthropic uses one list for its three agents. An address there proves the operator, and the name says which agent.
 - **Behind a proxy or load balancer, set `WithTrustedProxies`.** Otherwise every request comes from the proxy's address, and the reason is `address_unknown`. List only your own proxies, because anyone in the list can choose the address that is checked.
 - An address is weaker proof than a signature. It covers everyone who can send from that address.
 - Without the option, these agents are `unverified` with the reason `address_not_checked`.
@@ -151,6 +158,8 @@ Compare `Agent.ID` with the agent's `id` in
 |---|---|
 | ChatGPT Agent | `https://chatgpt.com/.well-known/http-message-signatures-directory` |
 | Google-Agent | `https://agent.bot.goog/.well-known/http-message-signatures-directory` |
+| ChatGPT-User | `openai.com/ChatGPT-User` |
+| Claude-User | `claude.com/Claude-User` |
 | Muse (Meta) | `https://muse.ai/.well-known/http-message-signatures-directory` |
 
 ```go
@@ -193,7 +202,7 @@ Later requests use the cache and make no network calls.
 
 [`yearbook/`](yearbook/) lists known agents. Every entry was fetched from the
 agent's own domain and records where it was found. Agents that publish keys are in
-`agents`, and those that publish only addresses are in `named_agents`.
+`agents`, and those that only name themselves are in `named_agents`.
 
 **Hall Monitor keeps its copy up to date.** It downloads `agents.json` from this
 repository's `main` branch at startup and about once a day. The download sends no

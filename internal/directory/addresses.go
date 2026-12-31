@@ -18,6 +18,8 @@ import (
 //
 //	{"creationTime": "...", "prefixes": [{"ipv4Prefix": "192.0.2.0/24"}, {"ipv6Prefix": "2001:db8::/32"}]}
 //
+// Amazon writes single addresses without a length.
+//
 // Lists are fetched only in the background. The URLs come from the registry, and
 // never from a request.
 
@@ -71,6 +73,11 @@ func ParseAddressList(data []byte) (*AddressList, error) {
 			return nil, errors.New("an entry in the address list has two prefixes")
 		}
 		p, err := netip.ParsePrefix(text)
+		if err != nil {
+			if a, aerr := netip.ParseAddr(text); aerr == nil && a.Zone() == "" {
+				p, err = netip.PrefixFrom(a, a.BitLen()), nil
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("address list: %w", err)
 		}
@@ -126,6 +133,20 @@ func FetchAddresses(ctx context.Context, url string) (*AddressList, error) {
 	defer cancel()
 	l, _, err := f.fetchAddresses(ctx, url)
 	return l, err
+}
+
+// maxPage is enough for the documentation pages that operators serve.
+const maxPage = 4 << 20
+
+// FetchPage requests a web page through the SSRF guard. The registry tool uses it
+// to read the evidence for an entry.
+func FetchPage(ctx context.Context, url string) ([]byte, error) {
+	f := newFetcher(newGuard(), time.Now)
+	defer f.client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(ctx, backgroundTimeout)
+	defer cancel()
+	_, body, err := f.get(ctx, url, "text/html", maxPage)
+	return body, err
 }
 
 func (f *fetcher) fetchAddresses(ctx context.Context, url string) (*AddressList, time.Duration, error) {

@@ -88,7 +88,9 @@
           "change": "added",
           "thumbprint": "e3vpiy0B6M1Wdxnizw3dqRSgpqS6SXM2qiQ6HtUwZ5g"
         }
-      ]
+      ],
+      "user_agent": "AhrefsBot",
+      "addresses": "https://api.ahrefs.com/v3/public/crawler-ip-ranges"
     },
     {
       "url": "https://api.anchorbrowser.io/.well-known/http-message-signatures-directory",
@@ -214,7 +216,9 @@
           "change": "added",
           "thumbprint": "Ov3HDsa8JQ39dPEYFvFFN-cUpnz9yNI8LDvr-5LeiBM"
         }
-      ]
+      ],
+      "user_agent": "DuckAssistBot",
+      "addresses": "https://duckduckgo.com/duckassistbot.json"
     },
     {
       "url": "https://bird.naver.com/.well-known/http-message-signatures-directory",
@@ -885,6 +889,152 @@
   ],
   "named_agents": [
     {
+      "id": "amazon.com/Amazonbot",
+      "name": "Amazonbot",
+      "operator": "Amazon",
+      "user_agent": "Amazonbot",
+      "addresses": "https://amzndevresources.com/amazonbot/amazonbot-ip-addresses.json",
+      "source": "operator-doc",
+      "evidence": "https://developer.amazon.com/docs/amazonbot/amazonbot",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "amazon.com/Amzn-SearchBot",
+      "name": "Amzn-SearchBot",
+      "operator": "Amazon",
+      "user_agent": "Amzn-SearchBot",
+      "addresses": "https://amzndevresources.com/amazonbot/searchbot-ip-addresses.json",
+      "source": "operator-doc",
+      "evidence": "https://developer.amazon.com/docs/amazonbot/amazonbot",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "amazon.com/Amzn-User",
+      "name": "Amzn-User",
+      "operator": "Amazon",
+      "user_agent": "Amzn-User",
+      "addresses": "https://amzndevresources.com/amazonbot/amznuser-ip-addresses.json",
+      "source": "operator-doc",
+      "evidence": "https://developer.amazon.com/docs/amazonbot/amazonbot",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "apple.com/Applebot",
+      "name": "Applebot",
+      "operator": "Apple",
+      "user_agent": "Applebot",
+      "addresses": "https://search.developer.apple.com/applebot.json",
+      "source": "operator-doc",
+      "evidence": "https://support.apple.com/en-us/119829",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "bing.com/bingbot",
+      "name": "Bingbot",
+      "operator": "Microsoft",
+      "user_agent": "bingbot",
+      "addresses": "https://www.bing.com/toolbox/bingbot.json",
+      "source": "operator-doc",
+      "evidence": "https://www.bing.com/webmasters/help/how-to-verify-bingbot-3905dc26",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "bytedance.com/Bytespider",
+      "name": "Bytespider",
+      "operator": "ByteDance",
+      "user_agent": "Bytespider",
+      "source": "operator-doc",
+      "evidence": "https://zhanzhang.toutiao.com/docs/intro/26899",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "claude.com/Claude-SearchBot",
+      "name": "Claude-SearchBot",
+      "operator": "Anthropic",
+      "user_agent": "Claude-SearchBot",
+      "addresses": "https://claude.com/crawling/bots.json",
+      "source": "operator-doc",
+      "evidence": "https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "claude.com/Claude-User",
+      "name": "Claude-User",
+      "operator": "Anthropic",
+      "user_agent": "Claude-User",
+      "addresses": "https://claude.com/crawling/bots.json",
+      "source": "operator-doc",
+      "evidence": "https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "claude.com/ClaudeBot",
+      "name": "ClaudeBot",
+      "operator": "Anthropic",
+      "user_agent": "ClaudeBot",
+      "addresses": "https://claude.com/crawling/bots.json",
+      "source": "operator-doc",
+      "evidence": "https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "commoncrawl.org/CCBot",
+      "name": "CCBot",
+      "operator": "Common Crawl",
+      "user_agent": "CCBot",
+      "addresses": "https://index.commoncrawl.org/ccbot.json",
+      "source": "operator-doc",
+      "evidence": "https://commoncrawl.org/ccbot",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "google.com/Googlebot",
+      "name": "Googlebot",
+      "operator": "Google",
+      "user_agent": "Googlebot",
+      "addresses": "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+      "source": "operator-doc",
+      "evidence": "https://developers.google.com/crawling/docs/crawlers-fetchers/google-common-crawlers",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "meta.com/meta-externalagent",
+      "name": "Meta-ExternalAgent",
+      "operator": "Meta",
+      "user_agent": "meta-externalagent",
+      "source": "operator-doc",
+      "evidence": "https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "meta.com/meta-externalfetcher",
+      "name": "Meta-ExternalFetcher",
+      "operator": "Meta",
+      "user_agent": "meta-externalfetcher",
+      "source": "operator-doc",
+      "evidence": "https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "meta.com/meta-webindexer",
+      "name": "Meta-WebIndexer",
+      "operator": "Meta",
+      "user_agent": "meta-webindexer",
+      "source": "operator-doc",
+      "evidence": "https://developers.facebook.com/documentation/sharing/webmasters/web-crawlers",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "mistral.ai/MistralAI-Index",
+      "name": "MistralAI-Index",
+      "operator": "Mistral AI",
+      "user_agent": "MistralAI-Index",
+      "addresses": "https://mistral.ai/mistralai-index-ips.json",
+      "source": "operator-doc",
+      "evidence": "https://docs.mistral.ai/robots",
+      "first_seen": "2026-12-31"
+    },
+    {
       "id": "mistral.ai/MistralAI-User",
       "name": "MistralAI-User",
       "operator": "Mistral AI",
@@ -905,11 +1055,41 @@
       "first_seen": "2026-12-31"
     },
     {
+      "id": "openai.com/GPTBot",
+      "name": "GPTBot",
+      "operator": "OpenAI",
+      "user_agent": "GPTBot",
+      "addresses": "https://openai.com/gptbot.json",
+      "source": "operator-doc",
+      "evidence": "https://developers.openai.com/api/docs/bots",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "openai.com/OAI-SearchBot",
+      "name": "OAI-SearchBot",
+      "operator": "OpenAI",
+      "user_agent": "OAI-SearchBot",
+      "addresses": "https://openai.com/searchbot.json",
+      "source": "operator-doc",
+      "evidence": "https://developers.openai.com/api/docs/bots",
+      "first_seen": "2026-12-31"
+    },
+    {
       "id": "perplexity.ai/Perplexity-User",
       "name": "Perplexity-User",
       "operator": "Perplexity",
       "user_agent": "Perplexity-User",
       "addresses": "https://www.perplexity.ai/perplexity-user.json",
+      "source": "operator-doc",
+      "evidence": "https://docs.perplexity.ai/guides/bots",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "perplexity.ai/PerplexityBot",
+      "name": "PerplexityBot",
+      "operator": "Perplexity",
+      "user_agent": "PerplexityBot",
+      "addresses": "https://www.perplexity.ai/perplexitybot.json",
       "source": "operator-doc",
       "evidence": "https://docs.perplexity.ai/guides/bots",
       "first_seen": "2026-12-31"

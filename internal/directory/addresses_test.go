@@ -28,16 +28,17 @@ func prefixes(list ...string) string {
 }
 
 func TestAddressList(t *testing.T) {
-	l, err := ParseAddressList([]byte(prefixes("9.9.9.0/24", "8.8.8.8/32", "8.8.8.0/25", "8.8.8.200/29", "8.8.8.8/32", "2606:4700::/44")))
+	l, err := ParseAddressList([]byte(prefixes("9.9.9.0/24", "8.8.8.8/32", "8.8.8.0/25", "8.8.8.200/29", "8.8.8.8/32", "7.7.7.7", "2606:4700::/44", "2a00::1")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Len() != 4 {
+	if l.Len() != 6 {
 		t.Errorf("got %d ranges", l.Len())
 	}
 	for addr, want := range map[string]bool{
 		"8.8.7.255": false, "8.8.8.0": true, "8.8.8.8": true, "8.8.8.127": true, "8.8.8.128": false,
 		"8.8.8.199": false, "8.8.8.200": true, "8.8.8.207": true, "8.8.8.208": false,
+		"7.7.7.6": false, "7.7.7.7": true, "7.7.7.8": false, "2a00::1": true, "2a00::2": false,
 		"9.9.8.255": false, "9.9.9.255": true, "9.9.10.0": false, "1.1.1.1": false, "255.255.255.255": false,
 		"2606:4700::": true, "2606:4700:f:ffff:ffff:ffff:ffff:ffff": true, "2606:4700:10::": false, "2606:46ff::1": false,
 	} {
@@ -53,23 +54,25 @@ func TestParseAddressListRejects(t *testing.T) {
 		many[i] = "8.8.8.8/32"
 	}
 	for name, data := range map[string]string{
-		"junk":          "<html>",
-		"no prefixes":   `{}`,
-		"empty":         prefixes(),
-		"not a prefix":  prefixes("8.8.8.8"),
-		"one bad entry": prefixes("8.8.8.8/32", "8.8.8.x/32"),
-		"unknown entry": `{"prefixes":[{"ipv4Prefix":"8.8.8.8/32"},{"asn":15169}]}`,
-		"two in one":    `{"prefixes":[{"ipv4Prefix":"8.8.8.8/32","ipv6Prefix":"2606:4700::/44"}]}`,
-		"wrong family":  `{"prefixes":[{"ipv4Prefix":"2606:4700::/44"}]}`,
-		"mapped":        prefixes("::ffff:8.8.8.8/128"),
-		"everything":    prefixes("0.0.0.0/0"),
-		"wide IPv4":     prefixes("8.0.0.0/11"),
-		"wide IPv6":     prefixes("2600::/27"),
-		"private":       prefixes("10.0.0.0/24"),
-		"loopback":      prefixes("127.0.0.1/32"),
-		"local IPv6":    prefixes("fd00::/64"),
-		"too many":      prefixes(many...),
-		"too large":     prefixes("8.8.8.8/32") + strings.Repeat(" ", maxAddressList),
+		"junk":            "<html>",
+		"no prefixes":     `{}`,
+		"empty":           prefixes(),
+		"not a prefix":    prefixes("example.com"),
+		"zone":            prefixes("2a00::1%eth0"),
+		"private address": prefixes("10.0.0.1"),
+		"one bad entry":   prefixes("8.8.8.8/32", "8.8.8.x/32"),
+		"unknown entry":   `{"prefixes":[{"ipv4Prefix":"8.8.8.8/32"},{"asn":15169}]}`,
+		"two in one":      `{"prefixes":[{"ipv4Prefix":"8.8.8.8/32","ipv6Prefix":"2606:4700::/44"}]}`,
+		"wrong family":    `{"prefixes":[{"ipv4Prefix":"2606:4700::/44"}]}`,
+		"mapped":          prefixes("::ffff:8.8.8.8/128"),
+		"everything":      prefixes("0.0.0.0/0"),
+		"wide IPv4":       prefixes("8.0.0.0/11"),
+		"wide IPv6":       prefixes("2600::/27"),
+		"private":         prefixes("10.0.0.0/24"),
+		"loopback":        prefixes("127.0.0.1/32"),
+		"local IPv6":      prefixes("fd00::/64"),
+		"too many":        prefixes(many...),
+		"too large":       prefixes("8.8.8.8/32") + strings.Repeat(" ", maxAddressList),
 	} {
 		if _, err := ParseAddressList([]byte(data)); err == nil {
 			t.Errorf("%s: no error", name)

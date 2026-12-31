@@ -1,8 +1,8 @@
 // Package yearbook reads and writes the registry of known agents.
 //
 // The registry is two files. agents.json holds the agents with their names and
-// provenance: those that sign are in agents, and those that only publish their
-// addresses are in named_agents. agents.txt lists the directory URLs of agents in
+// provenance: those that sign are in agents, and those that only name themselves
+// are in named_agents. agents.txt lists the directory URLs of agents in
 // the format of draft-meunier-webbotauth-registry-04 section 4.2, for other tools.
 package yearbook
 
@@ -52,15 +52,16 @@ type File struct {
 	NamedAgents []NamedAgent `json:"named_agents,omitempty"`
 }
 
-// NamedAgent is an agent that is known by its User-Agent and its addresses.
+// NamedAgent is an agent that is known by its User-Agent. Without Addresses, it
+// can only be a claim.
 type NamedAgent struct {
 	ID        string `json:"id"` // the operator's domain, a slash and UserAgent
 	Name      string `json:"name"`
 	Operator  string `json:"operator"`
-	UserAgent string `json:"user_agent"` // the product token, such as ExampleBot
-	Addresses string `json:"addresses"`  // the URL of the operator's address list
+	UserAgent string `json:"user_agent"`          // the product token, such as ExampleBot
+	Addresses string `json:"addresses,omitempty"` // the URL of the operator's address list
 	Source    string `json:"source"`
-	Evidence  string `json:"evidence"` // the operator's page that gives both
+	Evidence  string `json:"evidence"` // the operator's page that gives UserAgent and Addresses
 	FirstSeen string `json:"first_seen"`
 }
 
@@ -80,7 +81,7 @@ type Agent struct {
 	// ID is set only for an agent that was in NamedAgents before it published
 	// keys, so that it keeps the ID it had. The ID is otherwise URL.
 	ID string `json:"id,omitempty"`
-	// UserAgent and Addresses are as in NamedAgent. An agent has both or neither.
+	// UserAgent and Addresses are as in NamedAgent.
 	UserAgent string `json:"user_agent,omitempty"`
 	Addresses string `json:"addresses,omitempty"`
 }
@@ -151,7 +152,7 @@ type Entry struct {
 	Name      string
 	Operator  string
 	UserAgent string // empty if the agent is known only by its signature
-	Addresses string // set when UserAgent is
+	Addresses string // empty if the operator publishes no list
 }
 
 // Entries reads agents.json for the library, which can be older than the file.
@@ -186,6 +187,7 @@ func Entries(data []byte) ([]Entry, error) {
 			Operator  string `json:"operator"`
 			UserAgent string `json:"user_agent"`
 			Addresses string `json:"addresses"`
+			Evidence  string `json:"evidence"`
 		}
 		if json.Unmarshal(raw, &a) != nil || !validName(a.Name) || !validName(a.Operator) {
 			return
@@ -201,10 +203,10 @@ func Entries(data []byte) ([]Entry, error) {
 				e.ID = u.ID
 			}
 		}
-		if validUserAgent(a.UserAgent) && validListURL(a.Addresses) && !seenUA[a.UserAgent] {
+		if validateNamed(a.UserAgent, a.Addresses) == nil && !seenUA[a.UserAgent] {
 			e.UserAgent, e.Addresses = a.UserAgent, a.Addresses
 		}
-		if !signs && (e.UserAgent == "" || !matchesID(e.ID, e.UserAgent, e.Addresses)) {
+		if !signs && (e.UserAgent == "" || !matchesID(e.ID, e.UserAgent, e.Addresses, a.Evidence)) {
 			return
 		}
 		if seen[e.ID] || (signs && seen[e.URL.ID]) {
@@ -294,8 +296,8 @@ func (a *NamedAgent) validate() error {
 	if !validDate(a.FirstSeen) {
 		return fmt.Errorf("invalid date %q", a.FirstSeen)
 	}
-	if !matchesID(a.ID, a.UserAgent, a.Addresses) {
-		return errors.New("the ID must be the operator's domain, a slash and the user agent, and the address list must be on that domain")
+	if !matchesID(a.ID, a.UserAgent, a.Addresses, a.Evidence) {
+		return errors.New("the ID must be the operator's domain, a slash and the user agent, and the address list or the evidence must be on that domain")
 	}
 	return nil
 }
@@ -319,7 +321,7 @@ func validateNamed(userAgent, addresses string) error {
 	if !validUserAgent(userAgent) {
 		return fmt.Errorf("invalid user agent %q: want a product token", userAgent)
 	}
-	if !validListURL(addresses) {
+	if addresses != "" && !validListURL(addresses) {
 		return fmt.Errorf("invalid address list %q: want a canonical https URL without a query", addresses)
 	}
 	return nil
@@ -365,12 +367,28 @@ func validID(id string) bool {
 	return err == nil && u.ID == "https://"+domain+"/"
 }
 
-// matchesID reports whether id names userAgent, and the list is on id's domain
-// or below it.
-func matchesID(id, userAgent, list string) bool {
-	domain, token, _ := strings.Cut(id, "/")
-	host, _, _ := strings.Cut(strings.TrimPrefix(list, "https://"), "/")
-	return validID(id) && token == userAgent && (host == domain || strings.HasSuffix(host, "."+domain))
+// matchesID reports whether id names userAgent, and any list is on id's domain. A
+// list can also be elsewhere if the evidence is on that domain. The registry tool
+// then checks that the evidence links to the list.
+func matchesID(id, userAgent, list, evidence string) bool {
+	_, token, _ := strings.Cut(id, "/")
+	return validID(id) && token == userAgent && (list == "" || onDomain(id, list) || onDomain(id, evidence))
+}
+
+// ListElsewhere reports whether a's list is outside the domain in its ID.
+func (a *NamedAgent) ListElsewhere() bool {
+	return a.Addresses != "" && !onDomain(a.ID, a.Addresses)
+}
+
+// onDomain reports whether a URL is on the domain in id, or below it.
+func onDomain(id, url string) bool {
+	domain, _, _ := strings.Cut(id, "/")
+	u, err := canon.Parse(url)
+	if err != nil {
+		return false
+	}
+	host, _, _ := strings.Cut(strings.TrimPrefix(u.ID, "https://"), "/")
+	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
 // validName accepts text that is safe in an HTTP header, a log and a page. The
