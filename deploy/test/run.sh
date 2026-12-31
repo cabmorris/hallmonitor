@@ -28,7 +28,7 @@ wait "$build"
 compose up --detach --quiet-pull
 
 # An address that OpenAI publishes for ChatGPT-User.
-openai="$(curl -fsS -m 20 https://openai.com/chatgpt-user.json | grep -oE '"ipv4Prefix": *"[0-9.]+' | head -1 | grep -oE '[0-9.]+$')"
+openai="$(curl -fsS -m 20 https://openai.com/chatgpt-user.json | grep -oE '"ipv4Prefix": *"[0-9.]+' | awk -F'"' 'NR == 1 { print $NF }')"
 
 failures=0
 fail() { echo "FAIL $1"; failures=$((failures + 1)); }
