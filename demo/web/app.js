@@ -23,7 +23,9 @@ function element(tag, className, text) {
 }
 
 function sender(result) {
-  if (result.status === "verified") return "Signed by " + result.agent.id;
+  if (result.status === "verified") {
+    return (result.method === "published-ip" ? "Sent from an address of " : "Signed by ") + result.agent.id;
+  }
   if (result.status === "unverified") {
     return result.claimed ? "Claims to be " + result.claimed.id + ". Not proven." : "Signed, but it names no agent.";
   }
@@ -31,7 +33,7 @@ function sender(result) {
 }
 
 function show(slip, result) {
-  const known = ["verified", "unverified", "unsigned"].includes(result.status);
+  const known = ["verified", "unverified", "unknown"].includes(result.status);
   slip.replaceChildren(
     element("p", "status " + (known ? result.status : ""), result.status),
     element("p", "sender", sender(result)),

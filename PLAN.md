@@ -354,8 +354,8 @@ What the page shows:
 
 | Panel | Endpoint | Behavior | Expected result |
 |---|---|---|---|
-| Live test | `POST /live`, `GET /live/{code}`, `/t/{code}` | The visitor picks a shape and gives an agent the link `/t/{code}`. The agent opens it and presses the shape. The visitor's page polls once a second and shows each request | The agent's status, name, and when it signed and arrived |
-| Your request | `GET /identify` | Identifies the caller's own request | `unsigned` in a browser |
+| Live test | `POST /live`, `GET /live/{code}`, `/t/{code}` | The visitor picks a shape and gives an agent the link `/t/{code}`. The agent opens it and presses the shape. The visitor's page polls once a second and shows each request | The agent's status, name and proof, and when it arrived |
+| Your request | `GET /identify` | Identifies the caller's own request | `unknown` in a browser |
 | Signed request | `POST /demo/signed` | The server signs a request with the demo agent key and sends it to its own `/identify` | `verified`, agent = the demo agent |
 | Tampered request | `POST /demo/tampered` | Same, but the signature covers an `X-Demo-Note` header whose value changes after signing | `unverified`, reason `bad_signature` |
 | Try it yourself | `GET /identify` | Copy-paste `hallmonitor-sign` and curl commands | Whatever the caller sends |
@@ -382,6 +382,8 @@ Environment:
 | `DEMO_AGENT_SEED` | Demo agent key, from Secret Manager |
 
 Local runs: with `BASE_URL=http://localhost:8080`, the demo signs as an `https` agent URL and passes its own keys through `WithStaticKeys`, so no fetch is made and the SSRF guard stays on. The deployed demo does a real directory fetch.
+
+The deployed demo also uses `WithPublishedAddresses`, and trusts `169.254.0.0/16` as a proxy, because Cloud Run's front end connects from there. A local run has no public addresses to check, so it leaves this off.
 
 Cloud Run settings, applied by `demo/deploy.sh`:
 

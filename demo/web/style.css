@@ -9,7 +9,7 @@
   --on-accent: #ffffff;
   --verified: #17663f;
   --unverified: #96480a;
-  --unsigned: #4c5a68;
+  --unknown: #4c5a68;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
@@ -23,7 +23,7 @@
     --on-accent: #0f1a15;
     --verified: #74d39c;
     --unverified: #f0a868;
-    --unsigned: #aebccb;
+    --unknown: #aebccb;
   }
 }
 * { box-sizing: border-box; }
@@ -54,7 +54,7 @@ pre {
 }
 .verified { color: var(--verified); }
 .unverified { color: var(--unverified); }
-.unsigned { color: var(--unsigned); }
+.unknown { color: var(--unknown); }
 
 .key { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 2rem; margin: 1.75rem 0 0; }
 .key dt { font-weight: 700; }
@@ -161,7 +161,7 @@ footer { padding-top: 1.5rem; border-top: 1px solid var(--rule); color: var(--so
 .stamp[hidden] { display: none; }
 .is-verified .stamp { color: #12653b; }
 .is-unverified .stamp { color: #a33a0c; }
-.is-unsigned .stamp { color: #4a5666; }
+.is-unknown .stamp { color: #4a5666; }
 .arrived .stamp { animation: stamp 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
 .arrived { animation: thud 0.3s 0.2s ease-out; }
 .log { margin: 1.4rem 0 0; padding: 0; list-style: none; font-size: 0.9rem; }

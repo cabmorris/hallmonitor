@@ -45,7 +45,7 @@ const (
 type visit struct {
 	N      int                `json:"n"` // counts from 1
 	At     time.Time          `json:"at"`
-	Signed *time.Time         `json:"signed,omitempty"` // only when verified
+	Signed *time.Time         `json:"signed,omitempty"` // only when a signature is verified
 	Press  string             `json:"press,omitempty"`  // the shape, if this was a press
 	Kind   string             `json:"kind,omitempty"`   // empty for a request to the link itself
 	From   int                `json:"from,omitempty"`   // for a kind, the visit whose page sent it
@@ -127,7 +127,7 @@ var (
 	created = regexp.MustCompile(`;\s*created=(\d{1,11})(?:$|[;,\s])`)
 )
 
-// signedAt reads when a request was signed. Call it only for a verified request.
+// signedAt reads when a request was signed. Call it only for a verified signature.
 // It returns nil unless there is one signature, because the library does not say
 // which one it verified.
 func signedAt(h http.Header) *time.Time {
@@ -225,7 +225,7 @@ func (s *site) sendSigned(ctx context.Context, method, link, form string) error 
 // newVisit identifies a request to a test.
 func (s *site) newVisit(r *http.Request) visit {
 	v := visit{At: time.Now().UTC(), Result: s.monitor.Identify(r)}
-	if v.Result.Status == hallmonitor.Verified {
+	if v.Result.Status == hallmonitor.Verified && v.Result.Method == "web-bot-auth" {
 		v.Signed = signedAt(r.Header)
 	}
 	return v
@@ -297,6 +297,6 @@ func (s *site) visitTest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.visitPage.Execute(w, map[string]any{
 		"Found": found, "Code": code, "Script": script, "Shapes": shapes, "Press": v.Press,
-		"Status": res.Status.String(), "Agent": res.Agent, "Claimed": res.Claimed, "Reason": res.Reason,
+		"Status": res.Status.String(), "Agent": res.Agent, "Claimed": res.Claimed, "Reason": res.Reason, "Method": res.Method,
 	})
 }

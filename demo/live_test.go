@@ -85,7 +85,7 @@ func TestLive(t *testing.T) {
 		status hallmonitor.Status
 		press  string
 		signed bool
-	}{{hallmonitor.Unsigned, "", false}, {hallmonitor.Verified, "", true}, {hallmonitor.Verified, "star", true}, {hallmonitor.Unverified, "", false}} {
+	}{{hallmonitor.Unknown, "", false}, {hallmonitor.Verified, "", true}, {hallmonitor.Verified, "star", true}, {hallmonitor.Unverified, "", false}} {
 		v := got[i]
 		if v.N != i+1 || v.Result.Status != want.status || v.Press != want.press || (v.Signed != nil) != want.signed || time.Since(v.At) > time.Minute {
 			t.Errorf("visit %d: got %+v", i+1, v)
@@ -204,7 +204,7 @@ func TestCollector(t *testing.T) {
 		t.Errorf("data: got %d", resp.StatusCode)
 	}
 	v := readTest(t, base, code).Visits
-	if len(v) != 3 || v[1].Kind != kindScript || v[2].Kind != kindData || v[2].From != 1 || v[2].Result.Status != hallmonitor.Unsigned {
+	if len(v) != 3 || v[1].Kind != kindScript || v[2].Kind != kindData || v[2].From != 1 || v[2].Result.Status != hallmonitor.Unknown {
 		t.Errorf("got %+v", v)
 	}
 	for _, u := range []string{base + "/c/" + code + "/1/script.js", s.collector.String() + "/c/none/1/script.js", s.collector.String() + "/c/" + code + "/x/script.js"} {

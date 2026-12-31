@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +26,11 @@ var web embed.FS
 const (
 	noteHeader  = "X-Demo-Note"
 	selfTimeout = 10 * time.Second
-	maxReply    = 64 << 10
+
+	// cloudRun is where Cloud Run's front end connects from. It adds the client's
+	// address to the end of X-Forwarded-For, and nothing else can reach the server.
+	cloudRun = "169.254.0.0/16"
+	maxReply = 64 << 10
 )
 
 // site is the demo server.
@@ -73,6 +79,9 @@ func newSite(baseURL, collectorURL, seed string) (*site, error) {
 	}
 	if base.Scheme == "http" {
 		opts = append(opts, hallmonitor.WithStaticKeys(s.agent.url, s.agent.jwks))
+	} else {
+		// A local run has no public addresses to check.
+		opts = append(opts, hallmonitor.WithPublishedAddresses(), hallmonitor.WithTrustedProxies(cloudRun))
 	}
 	if s.page, err = renderPage(base.String(), s.collector); err != nil {
 		return nil, err
@@ -205,13 +214,17 @@ func (s *site) servePage(w http.ResponseWriter, _ *http.Request) {
 
 // known is the part of the registry file that the page lists.
 type known struct {
-	Agents []struct {
-		URL      string `json:"url"`
-		Name     string `json:"name"`
-		Operator string `json:"operator"`
-		Source   string `json:"source"`
-		Evidence string `json:"evidence"`
-	} `json:"agents"`
+	Agents []knownAgent `json:"agents"`
+	Named  []knownAgent `json:"named_agents"`
+}
+
+type knownAgent struct {
+	URL       string `json:"url"` // empty for an agent that does not sign
+	Name      string `json:"name"`
+	Operator  string `json:"operator"`
+	Addresses string `json:"addresses"`
+	Source    string `json:"source"`
+	Evidence  string `json:"evidence"`
 }
 
 func renderPage(base string, collector *url.URL) ([]byte, error) {
@@ -223,6 +236,12 @@ func renderPage(base string, collector *url.URL) ([]byte, error) {
 	if err := json.Unmarshal(data, &k); err != nil {
 		return nil, err
 	}
+	agents := append(k.Agents, k.Named...)
+	slices.SortStableFunc(agents, func(a, b knownAgent) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.Operator), strings.ToLower(b.Operator)),
+			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
+	})
 	t, err := template.New("index.html").Funcs(template.FuncMap{
 		"host": func(raw string) string {
 			u, err := url.Parse(raw)
@@ -247,6 +266,6 @@ func renderPage(base string, collector *url.URL) ([]byte, error) {
 		return nil, err
 	}
 	var b bytes.Buffer
-	err = t.Execute(&b, map[string]any{"Base": base, "Collector": collector, "Agents": k.Agents, "Shapes": shapes})
+	err = t.Execute(&b, map[string]any{"Base": base, "Collector": collector, "Agents": agents, "Shapes": shapes})
 	return b.Bytes(), err
 }

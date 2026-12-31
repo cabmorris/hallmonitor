@@ -14,13 +14,13 @@
 {{- if .Found}}
   <h1>Hall Monitor sees you as <span class="{{.Status}}">{{.Status}}</span></h1>
   {{- if .Agent}}
-  <p class="lede">You are {{or .Agent.Name .Agent.ID}}{{with .Agent.Operator}}, run by {{.}}{{end}}. Your signature proves it.</p>
+  <p class="lede">You are {{or .Agent.Name .Agent.ID}}{{with .Agent.Operator}}, run by {{.}}{{end}}. {{if eq .Method "published-ip"}}Your address proves it{{else}}Your signature proves it{{end}}.</p>
   {{- else if .Claimed}}
-  <p class="lede">You say you are {{or .Claimed.Name .Claimed.ID}}, but your signature does not prove it. Reason: <code>{{.Reason}}</code>.</p>
+  <p class="lede">You say you are {{or .Claimed.Name .Claimed.ID}}, but {{if eq .Method "web-bot-auth"}}your signature does not prove it{{else}}that is not proven{{end}}. Reason: <code>{{.Reason}}</code>.</p>
   {{- else if eq .Status "unverified"}}
   <p class="lede">Your request is signed, but not proven. Reason: <code>{{.Reason}}</code>.</p>
   {{- else}}
-  <p class="lede">Your request has no signature, so Hall Monitor cannot say who you are.</p>
+  <p class="lede">Your request has no signature and names no known agent, so Hall Monitor cannot say who you are.</p>
   {{- end}}
   {{- if .Press}}
   <p class="pressed">You pressed <strong>{{.Press}}</strong>. The person who gave you this link can see it.</p>

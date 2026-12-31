@@ -62,7 +62,7 @@ func TestPanels(t *testing.T) {
 	base := start(t)
 	agentURL := "https" + strings.TrimPrefix(base, "http") + directoryPath
 	for _, tt := range []struct{ method, path, status, reason, agent, claimed string }{
-		{"GET", "/identify", "unsigned", "", "", ""},
+		{"GET", "/identify", "unknown", "", "", ""},
 		{"POST", "/demo/signed", "verified", "", agentURL, ""},
 		{"POST", "/demo/tampered", "unverified", "bad_signature", "", agentURL},
 	} {
@@ -119,6 +119,39 @@ func TestPageAndRoutes(t *testing.T) {
 	for path, want := range map[string]int{"/health": 200, "/style.css": 200, "/app.js": 200, "/live.js": 200, "/web/visit.html": 404, "/live": 405, "/web/agents.json": 404, "/other": 404, "/demo/signed": 405} {
 		if resp, _ := call(t, "GET", base+path); resp.StatusCode != want {
 			t.Errorf("%s: got %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+}
+
+// An agent that only gives its name is a claim. Local runs do not check addresses.
+func TestNamedAgent(t *testing.T) {
+	base := start(t)
+	link := base + "/t/" + startTest(t, base, "star").Code
+	for path, want := range map[string]string{base + "/identify": `"id": "openai.com/ChatGPT-User"`, link: "You say you are ChatGPT-User, but that is not proven"} {
+		req, _ := http.NewRequest("GET", path, nil)
+		req.Header.Set("User-Agent", "Mozilla/5.0; compatible; ChatGPT-User/1.0")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if !strings.Contains(string(body), want) || !strings.Contains(string(body), "address_not_checked") {
+			t.Errorf("%s: got %s", path, body)
+		}
+	}
+}
+
+// The page lists every agent, whether it signs or not.
+func TestKnownAgents(t *testing.T) {
+	_, body := call(t, "GET", start(t)+"/")
+	for _, want := range []string{
+		"Addresses at <code>openai.com</code>",
+		"Keys at <code>agent.bot.goog</code><br>Addresses at <code>developers.google.com</code>",
+		"<td>Bytespider</td><td>ByteDance</td><td>Nothing yet",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %q", want)
 		}
 	}
 }

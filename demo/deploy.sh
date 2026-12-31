@@ -86,7 +86,7 @@ check() { # name, expected status, curl arguments
   fi
 }
 failed=0
-check "plain request" unsigned "$BASE_URL/identify" || failed=1
+check "plain request" unknown "$BASE_URL/identify" || failed=1
 check "signed request" verified -X POST -d '' "$BASE_URL/demo/signed" || failed=1
 check "tampered request" unverified -X POST -d '' "$BASE_URL/demo/tampered" || failed=1
 

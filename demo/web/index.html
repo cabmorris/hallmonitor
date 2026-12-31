@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="See how Hall Monitor identifies bots and agents from signed HTTP requests.">
+<meta name="description" content="See how Hall Monitor identifies bots and agents from HTTP requests.">
 <title>Hall Monitor demo</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
@@ -12,18 +12,18 @@
 <body>
 <header>
   <h1>Hall Monitor</h1>
-  <p class="lede">Hall Monitor tells you which bot or agent sent an HTTP request, by checking its <a href="https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/">Web Bot Auth</a> signature. It reports what it finds and never blocks a request.</p>
+  <p class="lede">Hall Monitor tells you which bot or agent sent an HTTP request, by its <a href="https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/">Web Bot Auth</a> signature, or by its name and its operator's published addresses. It reports what it finds and never blocks a request.</p>
   <dl class="key">
-    <div><dt class="verified">verified</dt><dd>A key published at the agent's URL signed the request.</dd></div>
-    <div><dt class="unverified">unverified</dt><dd>The request is signed, but not proven. The agent is only a claim.</dd></div>
-    <div><dt class="unsigned">unsigned</dt><dd>No signature. The sender is unknown.</dd></div>
+    <div><dt class="verified">verified</dt><dd>The agent is proven, by its signature or by an address that its operator publishes.</dd></div>
+    <div><dt class="unverified">unverified</dt><dd>The request is signed or names an agent, but that is not proven.</dd></div>
+    <div><dt class="unknown">unknown</dt><dd>Nothing in the request identifies its sender.</dd></div>
   </dl>
 </header>
 <main>
   <section class="stage" id="live" data-base="{{.Base}}">
     <div class="steps">
       <h2>Watch an agent identify itself, live</h2>
-      <p>Send an agent here and see its signed requests arrive. Use one that signs, such as ChatGPT's cloud browser. A person, or an agent that does not sign, shows as <span class="unsigned">unsigned</span>.</p>
+      <p>Send an agent here and see its requests arrive. An agent that signs can be <span class="verified">verified</span>, and so can one that gives its name and has published addresses. A person, or an agent that does neither, shows as <span class="unknown">unknown</span>.</p>
       {{- if .Collector}}
       <p>The agent's page also loads a script from another site and sends data to it, the way a shop's page calls a fraud check. The pass shows whether the agent signs those requests too.</p>
       {{- end}}
@@ -48,7 +48,7 @@
           <div><dt>Agent</dt><dd data-field="agent"></dd></div>
           <div><dt>Run by</dt><dd data-field="operator"></dd></div>
           <div><dt>Arrived</dt><dd data-field="arrived"></dd></div>
-          <div><dt>Signed</dt><dd data-field="signed"></dd></div>
+          <div><dt>Proof</dt><dd data-field="proof"></dd></div>
           <div><dt>Pressed</dt><dd data-field="press"></dd></div>
           {{- if .Collector}}
           <div><dt>Other site</dt><dd data-field="other"></dd></div>
@@ -66,7 +66,7 @@
   <section data-method="GET" data-path="/identify" data-auto>
     <div class="about">
       <h2>Your request</h2>
-      <p>Your browser sent this page a request. Browsers do not sign requests, so Hall Monitor cannot say who sent it.</p>
+      <p>Your browser sent this page a request. Browsers do not sign requests or name an agent, so Hall Monitor cannot say who sent it.</p>
       <button type="button">Check again</button>
     </div>
     <div class="slip" aria-live="polite"></div>
@@ -92,8 +92,10 @@
 
   <section class="wide">
     <h2>Try it yourself</h2>
-    <p>Send an unsigned request:</p>
+    <p>Send a request that names no agent. The reply is <code>unknown</code>:</p>
     <pre><code>curl {{.Base}}/identify</code></pre>
+    <p>Pretend to be ChatGPT. The reply is <code>unverified</code>, because the request does not come from one of OpenAI's addresses:</p>
+    <pre><code>curl -A "ChatGPT-User/1.0" {{.Base}}/identify</code></pre>
     <p>Install the test signer, which needs Go, and make a key:</p>
     <pre><code>go install github.com/cabmorris/hallmonitor/cmd/hallmonitor-sign@latest
 hallmonitor-sign keygen -out key.pem</code></pre>
@@ -105,13 +107,13 @@ hallmonitor-sign keygen -out key.pem</code></pre>
 
   <section class="wide">
     <h2>Known agents</h2>
-    <p>Hall Monitor's registry lists these agents. Each entry came from the agent's own domain. A listing says who publishes the keys. It does not recommend the agent.</p>
+    <p>Hall Monitor's registry lists these agents. Each entry came from the agent's own domain. A listing says who runs the agent. It does not recommend it.</p>
     <div class="scroll" tabindex="0" role="region" aria-label="Known agents">
       <table>
-        <thead><tr><th scope="col">Agent</th><th scope="col">Operator</th><th scope="col">Keys published at</th><th scope="col">Source</th></tr></thead>
+        <thead><tr><th scope="col">Agent</th><th scope="col">Operator</th><th scope="col">Can be proven by</th><th scope="col">Source</th></tr></thead>
         <tbody>
         {{- range .Agents}}
-          <tr><td>{{.Name}}</td><td>{{.Operator}}</td><td><code>{{host .URL}}</code></td><td><a href="{{.Evidence}}" rel="noreferrer">{{source .Source}}</a></td></tr>
+          <tr><td>{{.Name}}</td><td>{{.Operator}}</td><td>{{if .URL}}Keys at <code>{{host .URL}}</code>{{if .Addresses}}<br>{{end}}{{end}}{{if .Addresses}}Addresses at <code>{{host .Addresses}}</code>{{end}}{{if not (or .URL .Addresses)}}Nothing yet: its name is only a claim{{end}}</td><td><a href="{{.Evidence}}" rel="noreferrer">{{source .Source}}</a></td></tr>
         {{- end}}
         </tbody>
       </table>
@@ -119,7 +121,7 @@ hallmonitor-sign keygen -out key.pem</code></pre>
   </section>
 </main>
 <footer>
-  <p>A live test keeps its link, its shape, and the result and time of each request from the link. It is held in memory and deleted after 10 minutes. The demo stores nothing else about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
+  <p>A live test keeps its link, its shape, and the result and time of each request from the link. It is held in memory and deleted after 10 minutes. The demo compares each request's address with the addresses that operators publish, and does not keep it. It stores nothing else about you and logs no requests. Its host, Google Cloud Run, keeps its own request logs, which include IP addresses.</p>
   <p><a href="https://github.com/cabmorris/hallmonitor">Source code and documentation</a></p>
 </footer>
 </body>
