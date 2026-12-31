@@ -45,6 +45,25 @@
       ]
     },
     {
+      "url": "https://agent.rtrvr.ai/.well-known/http-message-signatures-directory",
+      "name": "rtrvr.ai",
+      "operator": "rtrvr.ai",
+      "source": "probe",
+      "evidence": "https://agent.rtrvr.ai/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "7BUzBG2a96ihxqRDzZMsmRi0VsTXTKbaNsF8PHzgTII"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "7BUzBG2a96ihxqRDzZMsmRi0VsTXTKbaNsF8PHzgTII"
+        }
+      ]
+    },
+    {
       "url": "https://ahrefs.com/.well-known/http-message-signatures-directory",
       "name": "Ahrefs",
       "operator": "Ahrefs",
@@ -196,6 +215,25 @@
       ]
     },
     {
+      "url": "https://bird.naver.com/.well-known/http-message-signatures-directory",
+      "name": "Bird",
+      "operator": "Naver",
+      "source": "probe",
+      "evidence": "https://bird.naver.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "OCFK-l6m1Z36Mbwj_zss5M4Q9uYkwh6sOipicMTxwTE"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "OCFK-l6m1Z36Mbwj_zss5M4Q9uYkwh6sOipicMTxwTE"
+        }
+      ]
+    },
+    {
       "url": "https://bot.duckduckgo.com/.well-known/http-message-signatures-directory",
       "name": "DuckDuckGo",
       "operator": "DuckDuckGo",
@@ -211,6 +249,88 @@
           "date": "2026-12-30",
           "change": "added",
           "thumbprint": "5HvpfNA946z6lcCXEIOOpzlN5l0mdZE42jdqimEwPf8"
+        }
+      ]
+    },
+    {
+      "url": "https://bot.naver.com/.well-known/http-message-signatures-directory",
+      "name": "Naver",
+      "operator": "Naver",
+      "source": "probe",
+      "evidence": "https://bot.naver.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "495OXH4Yfsmn7zekdFCJWWqCd64iV5yCtOCrCtXczz4",
+        "yLmE4WDYTwEqunAK8PM0mni8hGQHKgWS3F-TeTw4Pa0"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "495OXH4Yfsmn7zekdFCJWWqCd64iV5yCtOCrCtXczz4"
+        },
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "yLmE4WDYTwEqunAK8PM0mni8hGQHKgWS3F-TeTw4Pa0"
+        }
+      ]
+    },
+    {
+      "url": "https://bot.nekuda.ai/.well-known/http-message-signatures-directory",
+      "name": "Nekuda WebMCP Discovery Bot",
+      "operator": "Nekuda",
+      "source": "operator-doc",
+      "evidence": "https://bot.nekuda.ai/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "D8kZR6ECmD4px-jVtyYnptuzK7j4wSpmFhVJTUDLuCo"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "D8kZR6ECmD4px-jVtyYnptuzK7j4wSpmFhVJTUDLuCo"
+        }
+      ]
+    },
+    {
+      "url": "https://bot.peec.ai/.well-known/http-message-signatures-directory",
+      "name": "PeecAudit",
+      "operator": "Peec AI",
+      "source": "operator-doc",
+      "evidence": "https://bot.peec.ai/audit",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "sM-KaTFGP54axrw0mH1y3BxonQ9olUKEApm5r3hB8K8"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "sM-KaTFGP54axrw0mH1y3BxonQ9olUKEApm5r3hB8K8"
+        }
+      ]
+    },
+    {
+      "url": "https://builtwith.com/.well-known/http-message-signatures-directory",
+      "name": "BuiltWith",
+      "operator": "BuiltWith",
+      "source": "probe",
+      "evidence": "https://builtwith.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "RJ-XBf5L58URkDwPTqvFM5HGZmLocn6K4KtylqoScuw"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "RJ-XBf5L58URkDwPTqvFM5HGZmLocn6K4KtylqoScuw"
         }
       ]
     },
@@ -271,6 +391,113 @@
       ]
     },
     {
+      "url": "https://content-ai-crawler.adobe.io/.well-known/http-message-signatures-directory",
+      "name": "AEM Content AI Crawler",
+      "operator": "Adobe",
+      "source": "operator-doc",
+      "evidence": "https://developer.adobe.com/aem-content-ai/bot/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "ONiePtVaYpK7GVlg-jz1GruKL31fDtKWg0fSDfO756I"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "ONiePtVaYpK7GVlg-jz1GruKL31fDtKWg0fSDfO756I"
+        }
+      ]
+    },
+    {
+      "url": "https://crawler.exa.ai/.well-known/http-message-signatures-directory",
+      "name": "ExaSearchBot",
+      "operator": "Exa",
+      "source": "operator-doc",
+      "evidence": "https://crawler.exa.ai/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "sDCpsJpgItYcmF_KhZozOUGIGL6a49yxE3f0yQR5SIA"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "sDCpsJpgItYcmF_KhZozOUGIGL6a49yxE3f0yQR5SIA"
+        }
+      ]
+    },
+    {
+      "url": "https://exaconnect.crawler.exa.ai/.well-known/http-message-signatures-directory",
+      "name": "ExaConnect",
+      "operator": "Exa",
+      "source": "operator-doc",
+      "evidence": "https://exaconnect.crawler.exa.ai/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "t54ypu2HKV1d5Qml2iDJ80KzNOnE-rcv60dKPTE18d0"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "t54ypu2HKV1d5Qml2iDJ80KzNOnE-rcv60dKPTE18d0"
+        }
+      ]
+    },
+    {
+      "url": "https://exauser-images.crawler.exa.ai/.well-known/http-message-signatures-directory",
+      "name": "ExaUser-Images",
+      "operator": "Exa",
+      "source": "operator-doc",
+      "evidence": "https://exauser-images.crawler.exa.ai/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "2pNCc2emM6ETsXUqyWKN0x91CJP7df1fJFTdOAzqRow",
+        "LQ5FPw27VzfYHyklTTZqOQQHlswgKXJkZc-SrGXxXtk"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "2pNCc2emM6ETsXUqyWKN0x91CJP7df1fJFTdOAzqRow"
+        },
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "LQ5FPw27VzfYHyklTTZqOQQHlswgKXJkZc-SrGXxXtk"
+        }
+      ]
+    },
+    {
+      "url": "https://exauser.crawler.exa.ai/.well-known/http-message-signatures-directory",
+      "name": "ExaUser",
+      "operator": "Exa",
+      "source": "operator-doc",
+      "evidence": "https://exauser.crawler.exa.ai/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "Bc9dq5trltxosZGYt-YBRgeAlstEA_jVBDsfVPqipvs",
+        "fEcp7SI5JcfvpiZ1M638-CDmUFO6m0fTqc8_Outh7U4"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "Bc9dq5trltxosZGYt-YBRgeAlstEA_jVBDsfVPqipvs"
+        },
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "fEcp7SI5JcfvpiZ1M638-CDmUFO6m0fTqc8_Outh7U4"
+        }
+      ]
+    },
+    {
       "url": "https://hark.com/.well-known/http-message-signatures-directory",
       "name": "Hark",
       "operator": "Hark",
@@ -286,6 +513,25 @@
           "date": "2026-12-30",
           "change": "added",
           "thumbprint": "geKfn3pZ7LIhikJJAl9_c3vMPpckLUFdDOyMxUsRAgI"
+        }
+      ]
+    },
+    {
+      "url": "https://images.crawler.exa.ai/.well-known/http-message-signatures-directory",
+      "name": "ExaSearchBot-Images",
+      "operator": "Exa",
+      "source": "operator-doc",
+      "evidence": "https://images.crawler.exa.ai/",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "6gcbrikhXI96DC5iSR1Dv-RZD14EQx_qGSKC8L6Zaj8"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "6gcbrikhXI96DC5iSR1Dv-RZD14EQx_qGSKC8L6Zaj8"
         }
       ]
     },
@@ -349,6 +595,75 @@
           "date": "2026-12-29",
           "change": "added",
           "thumbprint": "BIHzNFi0HX0GN8Hp63CgaVIYBDAbYSW6uur7e72WhMg"
+        }
+      ]
+    },
+    {
+      "url": "https://serpapi.com/.well-known/http-message-signatures-directory",
+      "name": "SerpApi",
+      "operator": "SerpApi",
+      "source": "probe",
+      "evidence": "https://serpapi.com/.well-known/http-message-signatures-directory",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "iGfO6GclZ2aWw5ZaUyUBSA7ivIeC1f0XzEyqqk9Pnvk"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "iGfO6GclZ2aWw5ZaUyUBSA7ivIeC1f0XzEyqqk9Pnvk"
+        }
+      ]
+    },
+    {
+      "url": "https://shap-user.parallel.ai/.well-known/http-message-signatures-directory",
+      "name": "Shap-User",
+      "operator": "Parallel",
+      "source": "operator-doc",
+      "evidence": "https://parallel.ai/parallel-web-systems-bots",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "9kBKG6CAwGclu7-NuEWz99RHbeGBntAxP_M_XXzGHcA",
+        "FWZGVYQijQwFWV_SbrP8ln24S_KTNmqnmhZA6Na6hr0"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "9kBKG6CAwGclu7-NuEWz99RHbeGBntAxP_M_XXzGHcA"
+        },
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "FWZGVYQijQwFWV_SbrP8ln24S_KTNmqnmhZA6Na6hr0"
+        }
+      ]
+    },
+    {
+      "url": "https://shapbot.parallel.ai/.well-known/http-message-signatures-directory",
+      "name": "ShapBot",
+      "operator": "Parallel",
+      "source": "operator-doc",
+      "evidence": "https://parallel.ai/parallel-web-systems-bots",
+      "first_seen": "2026-12-30",
+      "last_fetch": "2026-12-30",
+      "keys": [
+        "tJSb9woOPrEJY9k_t6rmmW026ioVkoUtQddihFJ5fi4",
+        "wld1jLLbaJVtELqE7grF9QemKkmD9RGt-_CCF-qg6I8"
+      ],
+      "history": [
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "tJSb9woOPrEJY9k_t6rmmW026ioVkoUtQddihFJ5fi4"
+        },
+        {
+          "date": "2026-12-30",
+          "change": "added",
+          "thumbprint": "wld1jLLbaJVtELqE7grF9QemKkmD9RGt-_CCF-qg6I8"
         }
       ]
     },
