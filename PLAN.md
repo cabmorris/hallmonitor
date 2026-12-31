@@ -356,14 +356,34 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 
 **Proposed, for the owner's review. None of this is built, and sections 1 to 12 stay in force until it is approved.**
 
+Personal agents come first. A personal agent acts for one person: it browses, fills in forms and buys things. Most of them do not sign every request.
+
 Hall Monitor is the name of the whole product. Web Bot Auth is the first way it identifies an agent, and not the product itself. Proof and claims stay in this library. Probabilities go in a separate module.
 
 | Layer | Evidence | Answer | Where |
 |---|---|---|---|
 | 1. Signatures | Web Bot Auth | Proof | This library. Built |
-| 2. Published addresses | The request comes from an IP address that the operator publishes for its bot | Proof, weaker than a signature | This library, opt-in |
-| 3. Declared names | The `User-Agent` names a known bot | A claim | This library, in `Claimed` |
-| 4. Detection | Automation traces, network fingerprints, behavior, device signals | A probability, with reasons | A separate module |
+| 2. Declared names | The `User-Agent` names a known agent | A claim | This library, in `Claimed` |
+| 3. Published addresses | The request names an agent, and comes from an address that its operator publishes for it | Proof, weaker than a signature | This library, opt-in |
+| 4. Poppy sessions | A `Poppy-Session` header signed for this request | Proof | This library, opt-in |
+| 5. Detection | Automation traces, network fingerprints, behavior, device signals | A probability, with reasons | A separate module |
+
+### Personal agents
+
+What could identify each one, as of December 2026. Rows marked "survey" rest on one source, a November 2026 survey of personal agents, and are rechecked before anything is built on them.
+
+| Agents | How they reach a site | Layer | Basis |
+|---|---|---|---|
+| Claude's hosted browser (`Claude-Agent`) | Operator's cloud. Names itself | 3 | Its SAIL file |
+| Google-Agent | Operator's cloud. Signs some requests | 1, 3 | Published addresses; signing from the survey |
+| ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User | Operator's cloud. Fetch pages for a person and name themselves | 3 | Published addresses |
+| Muse, ChatGPT's cloud browser | Operator's cloud. Sign some or all requests, and otherwise give no name | 1, 5 | Survey |
+| Grok Bot, Instinct, Pickle, Amazon Buy for Me | Operator's cloud. Give no name | 5 | Survey |
+| Claude in Chrome, Comet, Gemini in Chrome, ChatGPT's and Manus's extensions | The person's own browser, cookies and address | 5 | Survey and vendor write-ups |
+| OpenClaw, Hermes Agent | Run by the person, who chooses the `User-Agent` | 2, 5 | Survey |
+
+- No header or address can prove an agent that works in the person's own browser. Only layer 5 can notice it.
+- A signature proves who signed. A page fetched through a search service is signed by that service, and not by the personal agent that asked for it.
 
 ### Names
 
@@ -372,9 +392,9 @@ Hall Monitor is the name of the whole product. Web Bot Auth is the first way it 
 | Product | Hall Monitor | None |
 | Library | `hallmonitor` | None. No package is named after Web Bot Auth, and its code is in `internal/` |
 | Sidecar and headers | `hallmonitor`, `Hallmonitor-*` | None |
-| Identification method | `Result.Method`: `web-bot-auth`, then `published-ip` and `user-agent` | New values. `Method` is an open set |
+| Identification method | `Result.Method`: `web-bot-auth`, then `user-agent`, `published-ip` and `poppy` | New values. `Method` is an open set |
 | Detection | Hall Monitor Detect: module `hallmonitor-detect`, package `detect` | New. Replaces the codename `waldo` |
-| README, repository description | Describe Hall Monitor by what it reports, and list Web Bot Auth as a method | Reworded when layer 2 ships |
+| README, repository description | Describe Hall Monitor by what it reports, and list Web Bot Auth as a method | Reworded when layer 3 ships |
 
 ### Result
 
@@ -386,23 +406,53 @@ Hall Monitor is the name of the whole product. Web Bot Auth is the first way it 
 | `Unverified` | The request names an agent, and it is not proven |
 | `Verified` | The agent is proven, by the method in `Method` |
 
-- A valid signature wins over an address, and an address wins over a declared name.
-- A request that declares a bot whose operator publishes addresses, but comes from another address, is `Unverified` with a reason code for the mismatch.
+- Web Bot Auth wins over a Poppy session, a Poppy session over an address, and an address over a declared name.
 - A signature that fails is `Unverified`, even if the address matches. The caller must be able to see the failure.
 
-### Layer 2: published addresses
+### Layers 2 and 3: names and published addresses
 
-- It is opt-in. A caller that trusts `Agent` today trusts a signature, and an address is weaker evidence.
-- The address lists come from the operator's own domain, through the SSRF guard, with the limits of section 6.
-- A list counts only if the operator says that its bot alone uses those addresses. A cloud provider's general ranges prove nothing, because customers use them too.
-- The library must know the client's real address. Behind a proxy, the caller must say which proxies to trust. A wrong setting lets anyone forge an address, so there is no default that reads `X-Forwarded-For`.
+They ship together, because an address proves nothing without a name. The proof is that the request claims an agent and comes from an address listed for that agent.
+
+SAIL is the preferred format. It is an individual Internet-Draft, `draft-kelley-webbotauth-sail-00`, written for the Web Bot Auth working group. An operator serves one file at `/.well-known/sail`. Claude's covers its hosted browser. OpenAI's covers its connectors, and not ChatGPT's agents. Other operators publish lists in formats of their own.
+
+| Request | Result |
+|---|---|
+| Names an agent, from an address listed for it | `Verified` |
+| Names an agent whose list is marked `exhaustive`, from another address | `Unverified`, with a reason code for a refuted claim |
+| Names an agent from an address that its operator lists as `exclusive` to other services | `Unverified`, with the same reason code |
+| Names an agent, from another address, with neither mark | `Unverified`, with a reason code that says only that the address is not listed |
+| Names no agent, from a listed address | `Unknown`. SAIL gives no basis for labeling it |
+
+- Layer 3 is opt-in. A caller that trusts `Agent` today trusts a signature, and an address is weaker evidence.
+- `exclusive` covers only the operator's own services. It does not say that nobody else uses the address. A list of shared addresses, such as a cloud provider's general ranges, is not accepted.
+- The identity is the operator's domain and the agent's name together. The domain comes from the registry. It never comes from a URL in the request, because an impostor can put its own there.
 - The registry gains the URL of each list, in a new field that older versions ignore. A wrong list URL could verify the wrong sender, which a wrong name cannot do. Such an entry needs stricter review: the URL must be on a domain that the operator controls.
+- The library must know the client's real address. Behind a proxy, the caller must say which proxies to trust. A wrong setting lets anyone forge an address, so there is no default that reads `X-Forwarded-For`.
+- Lists are fetched in the background through the SSRF guard. A document is used until it expires, for 30 days at most, and is refreshed no more than once every 30 minutes.
 
-### Layer 4: Hall Monitor Detect
+### Layer 4: Poppy sessions
 
+Poppy is the Personal Agent Protocol, version 1.0, from Sierra and Meta. A personal agent signs a token for each request. The token names the agent and gives an ID for the person that is different at every company.
+
+It covers less than its name suggests:
+
+- Agents send it only to a company that publishes `/.well-known/poppy.json`.
+- They send it to that company's APIs, and with pages they fetch without a browser. A browser, headless or not, does not send it.
+- So it does not identify an agent on a site's ordinary pages, or in a script that a page loads from another company.
+
+Rules:
+
+- The caller configures its company identifier, which each token must name. Without it the layer is off.
+- Client metadata and keys are fetched through the SSRF guard. The URL comes from the request, so the limits of section 6 apply.
+- A failed token is `Unverified`. The protocol tells the company to answer with an error. That is the caller's job, because Hall Monitor never rejects a request.
+- The person's ID and the session ID are personal data. They are never logged, and are not in `Result` unless the owner decides otherwise.
+
+### Layer 5: Hall Monitor Detect
+
+- Its first target is an agent in the person's own browser. Its second is a cloud browser that gives no name.
+- Device signals matter most for the first target, because the address and cookies are the person's own. That needs a script on the page, such as a device data collector, and not only the request.
 - It takes a `hallmonitor.Result` and other signals, and returns a score with reasons. It never sets `Agent`, `Claimed` or `Status`.
 - It lives in its own repository. It changes often, needs traffic data, and may need private rules, because published rules help bots avoid them. The library never imports it.
-- It is the only layer that can notice an agent in a person's own browser, which has no signature and an ordinary address.
 - It starts in log-only mode. Verified agents are labeled examples to test with, but agents that sign can behave unlike those that do not. False positives are measured before anyone acts on a score.
 - It handles personal data, which the library does not. It needs its own privacy rules before it stores anything.
 
@@ -411,17 +461,30 @@ Hall Monitor is the name of the whole product. Web Bot Auth is the first way it 
 | Step | Contents | Done when |
 |---|---|---|
 | 1 | Test a real signing agent against the demo | The result, and whether third-party requests are signed, are recorded |
-| 2 | Settle the import path. Rename `Unsigned` to `Unknown` in the library, sidecar, demo and docs | Released as v0.3.0, with the retraction of v0.2.0 |
-| 3 | Layers 2 and 3 | Every new reason code has a test, and every new parser has a fuzz target |
-| 4 | Hall Monitor Detect prototype | It reports a measured false positive rate on real traffic |
+| 2 | Settle the import path. Rename `Unsigned` to `Unknown` in the library, sidecar, demo and docs | Released as v0.3.0 |
+| 3 | Layers 2 and 3, starting with SAIL and `Claude-Agent`, then the operators with their own formats | A real `Claude-Agent` request is `Verified`. Every new reason code has a test, and every new parser has a fuzz target |
+| 4 | Hall Monitor Detect prototype, on agents in the person's own browser | It reports a measured false positive rate on real traffic |
+| 5 | Layer 4 | A real agent's Poppy session is `Verified` |
+
+Layer 4 is last because it needs both sides to adopt it, and because it does not cover browsers. It moves up if a user of Hall Monitor publishes `poppy.json`.
 
 ### Decisions needed
 
 | Decision | Options | Recommendation |
 |---|---|---|
 | Import path | Keep `github.com/cabmorris/hallmonitor`, move to a GitHub organization, or use a domain that the owner holds | A domain, if there is one. The import path is in every user's code, and changing it later breaks them all. A domain keeps working if the repository moves |
-| One agent, two methods | Give an agent one ID for all methods, or one per method | One ID, set in the registry. An agent without a signing key needs an ID that does not depend on a key directory |
+| One agent, several methods | Give an agent one ID for all methods, or one per method | One ID, set in the registry. An agent without a signing key needs an ID that does not depend on a key directory |
+| Reading SAIL | SAIL files are TOML, which the standard library cannot read. Write a small parser in `internal/`, or allow a TOML dependency | A small parser. It rejects the whole file on anything it does not understand, and gets a fuzz target |
+| SAIL redirects | The draft says to follow up to five redirects. The SSRF guard follows none | Keep the guard. The registry stores the domain that answers directly, as `claude.com` does |
 | Detect's license | Open source, private rules with an open engine, or private | Decide after the prototype |
+
+### Sources
+
+- SAIL: https://datatracker.ietf.org/doc/draft-kelley-webbotauth-sail/
+- SAIL files: https://claude.com/.well-known/sail and https://openai.com/.well-known/sail
+- Personal Agent Protocol: https://personalagentprotocol.org/docs/1.0/spec
+- Survey of personal agents, November 2026: https://rankly.substack.com/p/personal-agents-deep-dive
+- Agents in the person's own browser: https://arcjet.com/learn/detect-browser-ai-agents
 
 ## References
 
