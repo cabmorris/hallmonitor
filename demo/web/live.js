@@ -12,16 +12,19 @@
   const seconds = (ms) => Math.max(0, Math.round(ms / 1000));
   const ago = (ms) => seconds(ms) < 60 ? seconds(ms) + " s ago" : Math.floor(seconds(ms) / 60) + " min ago";
 
+  // An ID is opaque. It is shown as a host only when it is a URL.
+  const host = (id) => { try { return new URL(id).host; } catch { return id; } };
+
   function title(result) {
     const agent = result.agent || result.claimed;
-    if (!agent) return result.status === "unsigned" ? "Unknown" : "No agent named";
-    return agent.name || (agent.id === root.dataset.base.replace(/^http:/, "https:") + "/.well-known/http-message-signatures-directory" ? "Demo agent" : new URL(agent.id).host);
+    if (!agent) return result.status === "unknown" ? "Unknown" : "No agent named";
+    return agent.name || (agent.id === root.dataset.base.replace(/^http:/, "https:") + "/.well-known/http-message-signatures-directory" ? "Demo agent" : host(agent.id));
   }
 
   function reset() {
     seen = 0; latest = null; pressed = ""; other = {}; run = new Set();
     log.replaceChildren();
-    for (const name of ["agent", "operator", "arrived", "signed", "press", "other"]) field(name, "");
+    for (const name of ["agent", "operator", "arrived", "proof", "press", "other"]) field(name, "");
     stamp.hidden = true;
     pass.className = "pass waiting";
     wait.hidden = false;
@@ -38,7 +41,7 @@
     item.className = result.status;
     const time = document.createElement("time");
     time.textContent = new Date(visit.at).toLocaleTimeString();
-    item.append(time, ` ${result.claimed ? "Unproven: " : ""}${title(result)} ${action}. `, result.reason ? result.reason : result.status);
+    item.append(time, ` ${result.claimed ? "Unproven: " : ""}${title(result)} ${action}. `, result.reason || result.status + (result.method === "published-ip" ? " by address" : ""));
     log.prepend(item);
   }
 
@@ -62,7 +65,7 @@
     latest = visit;
     wait.hidden = true;
     field("agent", (result.claimed ? "Claims to be " : "") + title(result));
-    field("operator", result.agent ? result.agent.operator || new URL(result.agent.id).host : "Not proven");
+    field("operator", result.agent ? result.agent.operator || host(result.agent.id) : "Not proven");
     field("press", pressed || "Nothing yet");
     showOther();
     stamp.hidden = false;
@@ -75,6 +78,14 @@
     tick();
   }
 
+  function proof(visit, at) {
+    const { status, method, reason } = visit.result;
+    if (status === "unknown") return "None";
+    if (status === "unverified") return "None: " + reason;
+    if (method === "published-ip") return "Sent from an address that its operator publishes";
+    return visit.signed ? "Signed " + seconds(at - Date.parse(visit.signed)) + " s before it arrived" : "Signed";
+  }
+
   function tick() {
     if (test) {
       const left = seconds(Date.parse(test.expires) - now());
@@ -83,8 +94,7 @@
     if (!latest) return;
     const at = Date.parse(latest.at);
     field("arrived", new Date(at).toLocaleTimeString() + ", " + ago(now() - at));
-    if (latest.signed) field("signed", seconds(at - Date.parse(latest.signed)) + " s before it arrived");
-    else field("signed", latest.result.status === "unsigned" ? "No signature" : latest.result.status === "verified" ? "Yes" : "Not proven");
+    field("proof", proof(latest, at));
   }
 
   async function poll(code) {
