@@ -37,8 +37,8 @@ not apply.
 
 | Header | Value |
 |---|---|
-| `Hallmonitor-Status` | `unsigned`, `unverified` or `verified` |
-| `Hallmonitor-Method` | How the request was identified. Now always `web-bot-auth` |
+| `Hallmonitor-Status` | `unknown`, `unverified` or `verified` |
+| `Hallmonitor-Method` | How the request was identified: `web-bot-auth`, `published-ip` or `user-agent`. Empty when `unknown` |
 | `Hallmonitor-Reason` | Why the status is `unverified` |
 | `Hallmonitor-Agent-Id` | The agent that sent the request. Set only when `verified` |
 | `Hallmonitor-Agent-Name` | The agent's name in the registry |
@@ -46,7 +46,7 @@ not apply.
 | `Hallmonitor-Agent-Listed` | `true` or `false`: whether the agent is in the registry |
 | `Hallmonitor-Claimed-Agent-Id` | The agent that an `unverified` request names. Not proven |
 
-- `unsigned` means unknown. The sender can be a person or a bot that does not sign.
+- `unknown` does not mean human. The sender can be a person, or a bot that does not say what it is.
 - The `Hallmonitor-Agent-*` headers have a value only when the sender is proven.
 - Use `Hallmonitor-Claimed-Agent-Id` only in logs and metrics. Anyone can name any agent.
 - [Recognize an agent](../../README.md#recognize-an-agent) by its ID, not by its name.
@@ -69,6 +69,8 @@ A flag wins over its variable.
 | `-upstream` | | Upstream URL. Required in `proxy` mode |
 | `-hostnames` | | Comma-separated hosts that you serve, or `*` for any. Required |
 | `-trust-forwarded-host` | `false` | Read the host from `X-Forwarded-Host`. `proxy` mode only |
+| `-published-addresses` | `false` | Also prove an agent by the addresses that its operator publishes |
+| `-trusted-proxies` | | Comma-separated addresses or prefixes of the proxies in front, such as `10.0.0.0/8` |
 | `-registry-only` | `false` | Verify only agents in the registry |
 | `-registry-updates` | `true` | Download new versions of the registry at startup and about once a day |
 | `-max-validity` | `24h` | Longest accepted signature lifetime |
@@ -81,8 +83,25 @@ A flag wins over its variable.
 yours. Use `*` only if the proxy in front rejects requests for hosts that you do
 not serve.
 
-The sidecar needs outbound HTTPS to fetch agents' keys, and to
+The sidecar needs outbound HTTPS to fetch agents' keys and address lists, and to
 `raw.githubusercontent.com` for registry updates.
+
+## Published addresses
+
+`-published-addresses` proves agents that name themselves but do not sign.
+[The README](../../README.md#prove-agents-that-do-not-sign) says what that proves.
+The sidecar must know the client's address:
+
+| Setup | `-trusted-proxies` |
+|---|---|
+| Clients connect to the sidecar | Leave it empty |
+| nginx connects to clients | Leave it empty. nginx sends the address in `X-Original-Addr` |
+| Envoy, Caddy, Traefik or another proxy connects to clients | That proxy's addresses |
+| Another proxy or load balancer in front of those | Its addresses too |
+
+- Each proxy must append the client's address to `X-Forwarded-For`, or replace the header.
+- List only your own proxies. Anyone in the list can choose the address that is checked.
+- If the reason is always `address_unknown`, a proxy is missing from the list.
 
 ## Health and metrics
 
@@ -109,4 +128,4 @@ A signature covers parts of the request, so the proxy must not change them.
 ## Try it
 
 `deploy/test/run.sh` starts the nginx, Envoy, Caddy and Traefik examples and
-sends each one signed, unsigned and tampered requests. It needs Docker and Go.
+sends each one signed, unsigned, tampered and forged requests. It needs Docker and Go.

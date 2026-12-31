@@ -1,12 +1,13 @@
 # CLAUDE.md
 
-Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. It reports whether a request was signed, whether the signature is verified, and which agent sent it. It never decides whether to allow a request. `PLAN.md` holds every design decision and the build order. Read it before starting any milestone, and do not reopen a decision recorded there without asking.
+Hall Monitor identifies bots and agents from HTTP requests, by Web Bot Auth signatures or by names and published addresses. It reports which agent sent a request and whether that is proven. It never decides whether to allow a request. `PLAN.md` holds every design decision and the build order. Read it before starting any milestone, and do not reopen a decision recorded there without asking.
 
 ## Scope rules
 
 - Identification only. No allow, deny, rate limiting or policy code anywhere in the repo.
 - Middleware and the sidecar never reject a request because of a signature. They annotate and pass through.
-- Requests without a Web Bot Auth signature are `Unsigned`, which means unknown. Never label them human.
+- A request that neither signs nor names a known agent is `Unknown`. Never label it human.
+- A name in `User-Agent` is only a claim. It is `Verified` only with an address that the operator publishes, and only if the caller uses `WithPublishedAddresses`.
 - On `Unverified`, the agent is a claim. It goes in `Result.Claimed`, never in `Result.Agent`. Docs and UI must never present it as proven.
 
 ## Public API rules
@@ -49,7 +50,8 @@ Hall Monitor identifies bots and agents from HTTP requests using Web Bot Auth. I
 - Every `yearbook` entry must come from data fetched from the agent's own domain, with provenance recorded.
 - Never import data from Cloudflare Radar or any other non-commercial-licensed source.
 - Installed versions download `yearbook/agents.json` from `main`. Never make a change that an older version cannot read: add fields, but do not rename, remove or change the meaning of `version`, `url`, `name` and `operator`. An incompatible format goes in a new file.
-- The library uses only names and URLs from the registry. It must never take keys from it.
+- The library uses only names, URLs, `User-Agent` words and the location of address lists from the registry. It must never take keys or addresses from it.
+- An address list must be on the operator's own domain, and an operator's page must link it to the `User-Agent`. A wrong one proves the wrong sender.
 - Passive discovery stays local by default. Anything sent off the host must be opt-in.
 
 ## Demo rules

@@ -178,7 +178,7 @@ func TestInboundHeadersAreStripped(t *testing.T) {
 	} {
 		do(t, r)
 		t.Run(name, func(t *testing.T) {
-			want(t, up.last.Header, "unsigned", "", "", "", "")
+			want(t, up.last.Header, "unknown", "", "", "", "")
 			for n, v := range up.last.Header {
 				if strings.Contains(strings.ToLower(n), "hallmonitor") && !strings.HasPrefix(n, "Hallmonitor-") || strings.Contains(strings.Join(v, ""), "forged") {
 					t.Errorf("a forged header got through: %s: %q", n, v)
@@ -220,7 +220,7 @@ func TestProxyAnnotatesAndPassesThrough(t *testing.T) {
 	covered := []string{"@authority", "site.example", "@path", "/a%2Fb/c", "@query", "?x=1;y=%zz&z", "content-length", "4"}
 
 	send(func(*http.Request) {})
-	want(t, up.last.Header, "unsigned", "", "", "", "")
+	want(t, up.last.Header, "unknown", "", "", "", "")
 
 	send(func(r *http.Request) { s.sign(r.Header, covered...) })
 	want(t, up.last.Header, "verified", "web-bot-auth", "", testAgent, "false")
@@ -328,7 +328,7 @@ func TestNginxMode(t *testing.T) {
 	if !strings.Contains(buf.String(), "check its configuration") {
 		t.Errorf("a bad configuration was not logged: %q", buf.String())
 	}
-	want(t, check(t, s, fromNginx, discard, httptest.NewRequest("GET", "/check", nil)), "unsigned", "", "", "", "")
+	want(t, check(t, s, fromNginx, discard, httptest.NewRequest("GET", "/check", nil)), "unknown", "", "", "", "")
 }
 
 func TestEnvoyMode(t *testing.T) {
@@ -354,6 +354,88 @@ func TestProxyIgnoresOriginalHeaders(t *testing.T) {
 	r.Header.Set("X-Original-Host", "site.example")
 	do(t, r)
 	want(t, up.last.Header, "unverified", "web-bot-auth", "bad_signature", testAgent, "")
+}
+
+const addressList = "https://127.0.0.1/list" // cannot be fetched
+
+// newNamedMonitor knows NamedBot, whose operator publishes 8.8.8.0/24. The proxy
+// that tests connect from is trusted.
+func newNamedMonitor(t *testing.T) *hallmonitor.Monitor {
+	t.Helper()
+	old := bridge.Registry
+	defer func() { bridge.Registry = old }()
+	bridge.Registry = []byte(`{"version":1,"agents":[],"named_agents":[{"id":"127.0.0.1/NamedBot","name":"Named Bot","operator":"Example","user_agent":"NamedBot","addresses":"` + addressList + `"}]}`)
+	s, err := parse([]string{"-mode", "envoy", "-hostnames", "*", "-registry-updates=false", "-published-addresses", "-trusted-proxies", "10.0.0.0/8, 127.0.0.1"}, env(nil), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := hallmonitor.New(s.options...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Close() })
+	if err := bridge.SetAddresses(m, addressList, []byte(`{"prefixes":[{"ipv4Prefix":"8.8.8.0/24"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestPublishedAddresses(t *testing.T) {
+	m := newNamedMonitor(t)
+	up := newUpstream(t)
+	target, err := url.Parse(up.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httptest.NewServer(newProxy(m, target, newMetrics(), discard))
+	defer proxy.Close()
+
+	// send passes a request through each mode. client is the address that the
+	// proxy in front reports, and forged is what the client put there itself.
+	send := map[string]func(client, forged string) http.Header{
+		"proxy": func(client, forged string) http.Header {
+			r := newRequest(t, "GET", proxy.URL, nil)
+			r.Header.Set("User-Agent", "NamedBot/1.0")
+			r.Header.Set("X-Original-Addr", forged)
+			r.Header.Set("X-Forwarded-For", forged+", "+client)
+			do(t, r)
+			return up.last.Header
+		},
+		"nginx": func(client, forged string) http.Header {
+			r := httptest.NewRequest("GET", "/check", nil)
+			r.RemoteAddr = "10.0.0.1:1"
+			for k, v := range map[string]string{"User-Agent": "NamedBot/1.0", "X-Forwarded-For": forged, "X-Original-Addr": client,
+				"X-Original-Method": "GET", "X-Original-Host": "site.example", "X-Original-Uri": "/"} {
+				r.Header.Set(k, v)
+			}
+			w := httptest.NewRecorder()
+			(&checker{monitor: m, metrics: newMetrics(), log: discard, original: fromNginx}).ServeHTTP(w, r)
+			return w.Header()
+		},
+		"envoy": func(client, forged string) http.Header {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = "10.0.0.1:1"
+			r.Header.Set("User-Agent", "NamedBot/1.0")
+			r.Header.Set("X-Original-Addr", forged)
+			r.Header.Set("X-Forwarded-For", forged+", "+client)
+			w := httptest.NewRecorder()
+			(&checker{monitor: m, metrics: newMetrics(), log: discard, original: fromEnvoy}).ServeHTTP(w, r)
+			return w.Header()
+		},
+	}
+	for mode, f := range send {
+		t.Run(mode, func(t *testing.T) {
+			h := f("8.8.8.8", "1.1.1.1").Clone()
+			if h.Get("Hallmonitor-Agent-Name") != "Named Bot" || h.Get("Hallmonitor-Agent-Operator") != "Example" {
+				t.Errorf("got %v", h)
+			}
+			h.Set("Hallmonitor-Agent-Name", "")
+			h.Set("Hallmonitor-Agent-Operator", "")
+			want(t, h, "verified", "published-ip", "", "127.0.0.1/NamedBot", "true")
+			want(t, f("1.1.1.1", "8.8.8.8"), "unverified", "user-agent", "address_not_listed", "127.0.0.1/NamedBot", "")
+			want(t, f("", "8.8.8.8"), "unverified", "user-agent", "address_unknown", "127.0.0.1/NamedBot", "")
+		})
+	}
 }
 
 func env(vars map[string]string) func(string) (string, bool) {
@@ -400,6 +482,7 @@ func TestParse(t *testing.T) {
 		"unknown mode":           {args: []string{"-mode", "apache"}},
 		"upstream in nginx mode": {args: []string{"-mode", "nginx", "-upstream", "http://a"}},
 		"trust in envoy mode":    {args: []string{"-mode", "envoy", "-trust-forwarded-host"}},
+		"proxy without a list":   {args: []string{"-mode", "nginx", "-published-addresses", "maybe"}},
 		"argument":               {args: []string{"-mode", "nginx", "extra"}},
 		"unknown flag":           {args: []string{"-nope"}},
 		"bad variable":           {args: []string{"-mode", "nginx"}, env: map[string]string{"HALLMONITOR_MAX_VALIDITY": "soon"}},
@@ -457,7 +540,7 @@ func TestRun(t *testing.T) {
 	}
 	_, body := get("http://" + admin + "/metrics")
 	for _, line := range []string{
-		`hallmonitor_requests_total{status="unsigned",reason=""} 1`,
+		`hallmonitor_requests_total{status="unknown",reason=""} 1`,
 		`hallmonitor_identify_duration_seconds_bucket{le="+Inf"} 1`,
 		`hallmonitor_identify_duration_seconds_count 1`,
 		`hallmonitor_upstream_errors_total 0`,

@@ -169,18 +169,20 @@ func TestEntriesToleratesNewerFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Entries(data); err != nil || len(got) != len(f.Agents) {
-		t.Errorf("read %d of %d agents, %v", len(got), len(f.Agents), err)
+	if got, err := Entries(data); err != nil || len(got) != len(f.Agents)+len(f.NamedAgents) {
+		t.Errorf("read %d of %d agents, %v", len(got), len(f.Agents)+len(f.NamedAgents), err)
 	}
 }
 
 func FuzzYearbook(f *testing.F) {
 	f.Add(file(agent()))
 	f.Add([]byte("https://a.example/k # x\r\n"))
+	f.Add(namedFile(namedAgent()))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		entries, err := Entries(data)
 		for _, e := range entries {
-			if err != nil || !validName(e.Name) || !validName(e.Operator) || e.URL.Key != e.URL.ID {
+			if err != nil || !validName(e.Name) || !validName(e.Operator) || e.URL.Key != e.URL.ID || e.ID == "" ||
+				(e.UserAgent == "") != (e.Addresses == "") || (e.URL.ID == "" && !matchesID(e.ID, e.UserAgent, e.Addresses)) {
 				t.Fatalf("got an unusable entry: %+v, %v", e, err)
 			}
 		}
@@ -199,4 +201,95 @@ func FuzzYearbook(f *testing.F) {
 		}
 		ParseList(data)
 	})
+}
+
+func namedAgent() NamedAgent {
+	return NamedAgent{ID: "a.example/ExampleBot", Name: "Example Bot", Operator: "Example", UserAgent: "ExampleBot",
+		Addresses: "https://lists.a.example/bot.json", Source: SourceOperatorDoc, Evidence: "https://a.example/bot", FirstSeen: "2026-12-31"}
+}
+
+func namedFile(agents ...NamedAgent) []byte {
+	f := File{Version: version, Agents: []Agent{}, NamedAgents: agents}
+	data, err := f.Marshal()
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+func TestNamedAgents(t *testing.T) {
+	good := namedAgent()
+	f, err := Parse(namedFile(good))
+	if err != nil || f.FindNamed(good.ID) == nil || f.FindNamed("a.example/Other") != nil {
+		t.Fatalf("got %+v, %v", f, err)
+	}
+	want := Entry{ID: good.ID, Name: good.Name, Operator: good.Operator, UserAgent: good.UserAgent, Addresses: good.Addresses}
+	if got, err := Entries(namedFile(good)); err != nil || len(got) != 1 || got[0] != want {
+		t.Errorf("got %+v, %v", got, err)
+	}
+
+	// Both readers refuse these, because each could prove the wrong sender.
+	for name, change := range map[string]func(*NamedAgent){
+		"no ID":                    func(a *NamedAgent) { a.ID = "" },
+		"ID without a domain":      func(a *NamedAgent) { a.ID = "/ExampleBot" },
+		"ID for another name":      func(a *NamedAgent) { a.ID = "a.example/OtherBot" },
+		"ID with a top domain":     func(a *NamedAgent) { a.ID = "example/ExampleBot" },
+		"upper-case domain":        func(a *NamedAgent) { a.ID = "A.example/ExampleBot" },
+		"list on another domain":   func(a *NamedAgent) { a.Addresses = "https://b.example/bot.json" },
+		"list on a similar name":   func(a *NamedAgent) { a.Addresses = "https://nota.example/bot.json" },
+		"list with a user":         func(a *NamedAgent) { a.Addresses = "https://a.example@b.example/bot.json" },
+		"http list":                func(a *NamedAgent) { a.Addresses = "http://a.example/bot.json" },
+		"list with a query":        func(a *NamedAgent) { a.Addresses += "?v=1" },
+		"no list":                  func(a *NamedAgent) { a.Addresses = "" },
+		"browser's word":           func(a *NamedAgent) { a.UserAgent, a.ID = "Chrome", "a.example/Chrome" },
+		"short word":               func(a *NamedAgent) { a.UserAgent, a.ID = "Bot", "a.example/Bot" },
+		"two words":                func(a *NamedAgent) { a.UserAgent, a.ID = "Example Bot", "a.example/Example Bot" },
+		"header injection in name": func(a *NamedAgent) { a.Name = "A\r\nHallmonitor-Status: verified" },
+	} {
+		a := namedAgent()
+		change(&a)
+		if _, err := Parse(namedFile(a)); err == nil {
+			t.Errorf("%s: Parse accepted it", name)
+		}
+		if got, _ := Entries(namedFile(a)); len(got) != 0 {
+			t.Errorf("%s: Entries accepted %+v", name, got)
+		}
+	}
+
+	// Two agents cannot share a User-Agent.
+	other := good
+	other.ID, other.Addresses = "b.example/ExampleBot", "https://b.example/bot.json"
+	if _, err := Parse(namedFile(good, other)); err == nil {
+		t.Error("two agents with one User-Agent were accepted")
+	}
+	if got, _ := Entries(namedFile(good, other)); len(got) != 1 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestSigningAgentWithAName(t *testing.T) {
+	a := agent()
+	a.UserAgent, a.Addresses = "ExampleBot", "https://b.example/bot.json"
+	if got, err := Entries(file(a)); err != nil || len(got) != 1 || got[0].UserAgent != a.UserAgent || got[0].ID != a.URL {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	// An ID from before it signed is kept.
+	a.ID = "b.example/ExampleBot"
+	if _, err := Parse(file(a)); err != nil {
+		t.Error(err)
+	}
+	if got, _ := Entries(file(a)); len(got) != 1 || got[0].ID != a.ID || got[0].URL.ID != a.URL {
+		t.Errorf("got %+v", got)
+	}
+	for name, change := range map[string]func(*Agent){
+		"name without a list": func(a *Agent) { a.Addresses = "" },
+		"list without a name": func(a *Agent) { a.UserAgent = "" },
+		"invalid ID":          func(a *Agent) { a.ID = "junk" },
+	} {
+		b := a
+		change(&b)
+		if _, err := Parse(file(b)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
 }

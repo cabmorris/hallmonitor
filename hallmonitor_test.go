@@ -2,6 +2,7 @@ package hallmonitor
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -90,7 +91,7 @@ func TestRegistryUpdates(t *testing.T) {
 
 	// Only the new agent is listed, and an agent with static keys is not fetched.
 	pinned, err := i.acceptRegistry([]byte(`{"version":1,"agents":[{"url":"` + testAgent + `","name":"New","operator":"Example"}]}`))
-	if err != nil || len(pinned) != 0 {
+	if err != nil || len(pinned.Agents) != 0 {
 		t.Fatalf("got %v, %v", pinned, err)
 	}
 	if got := i.Identify(r); got.Status != Verified || *got.Agent != (Agent{testAgent, "New", "Example", true}) {
@@ -196,12 +197,138 @@ func TestShippedRegistryLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, a := range known.Agents {
-		if (*i.registry.Load())[a.URL].ID != a.URL {
-			t.Errorf("%s: the ID is not the url in agents.json", a.URL)
+		if want := cmp.Or(a.ID, a.URL); i.registry.Load().byURL[a.URL].ID != want {
+			t.Errorf("%s: the ID is not the one in agents.json", a.URL)
 		}
 	}
-	if a := (*i.registry.Load())["https://chatgpt.com"+canon.WellKnownPath]; !a.Listed || a.Operator != "OpenAI" {
+	for _, a := range known.NamedAgents {
+		if got := i.registry.Load().byUserAgent[a.UserAgent]; got.ID != a.ID || got.list != a.Addresses {
+			t.Errorf("%s: got %+v", a.ID, got)
+		}
+	}
+	if a := i.registry.Load().byURL["https://chatgpt.com"+canon.WellKnownPath]; !a.Listed || a.Operator != "OpenAI" {
 		t.Errorf("got %+v", a)
+	}
+}
+
+const (
+	namedList  = "https://127.0.0.1/list" // cannot be fetched
+	signedList = "https://127.0.0.1/signed"
+)
+
+// setNamedRegistry lists NamedBot, which publishes only its addresses, and
+// SignedBot, which also signs.
+func setNamedRegistry(t testing.TB) {
+	old := bridge.Registry
+	bridge.Registry = fmt.Appendf(nil, `{"version":1,
+		"agents":[{"url":%q,"name":"Signed Bot","operator":"Example","user_agent":"SignedBot","addresses":%q}],
+		"named_agents":[{"id":"127.0.0.1/NamedBot","name":"Named Bot","operator":"Example","user_agent":"NamedBot","addresses":%q}]}`,
+		testAgent, signedList, namedList)
+	t.Cleanup(func() { bridge.Registry = old })
+}
+
+func setAddresses(t testing.TB, m *Monitor, url string, prefix string) {
+	t.Helper()
+	if err := bridge.SetAddresses(m, url, fmt.Appendf(nil, `{"prefixes":[{"ipv4Prefix":%q}]}`, prefix)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNamedAgents(t *testing.T) {
+	setNamedRegistry(t)
+	s := newSigner(t)
+	keys := WithStaticKeys(testAgent, s.jwks)
+	off := newMonitor(t, keys)
+	unloaded := newMonitor(t, keys, WithPublishedAddresses())
+	on := newMonitor(t, keys, WithPublishedAddresses())
+	proxied := newMonitor(t, keys, WithPublishedAddresses(), WithTrustedProxies("10.0.0.0/8"))
+	for _, m := range []*Monitor{on, proxied} {
+		setAddresses(t, m, namedList, "8.8.8.0/24")
+		setAddresses(t, m, signedList, "9.9.9.0/24")
+	}
+	namedBot := &Agent{"127.0.0.1/NamedBot", "Named Bot", "Example", true}
+	signedBot := &Agent{testAgent, "Signed Bot", "Example", true}
+	claim := func(a *Agent, reason string) Result {
+		return Result{Status: Unverified, Claimed: a, Method: "user-agent", Reason: reason}
+	}
+	proof := func(a *Agent) Result { return Result{Status: Verified, Agent: a, Method: "published-ip"} }
+
+	const bot = "Mozilla/5.0 (compatible; NamedBot/1.0; +https://a.example/bot)"
+	for name, tt := range map[string]struct {
+		m               *Monitor
+		ua, remote, xff string
+		sign            string // the host to sign for, if any
+		want            Result
+	}{
+		"browser":                      {on, "Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0 Safari/537.36", "8.8.8.8:1", "", "", Result{}},
+		"no User-Agent":                {on, "", "8.8.8.8:1", "", "", Result{}},
+		"part of a word":               {on, "NotNamedBot/1.0", "8.8.8.8:1", "", "", Result{}},
+		"unknown agent":                {on, "OtherBot/1.0", "8.8.8.8:1", "", "", Result{}},
+		"checks off":                   {off, bot, "8.8.8.8:1", "", "", claim(namedBot, "address_not_checked")},
+		"list not loaded":              {unloaded, bot, "8.8.8.8:1", "", "", claim(namedBot, "list_unavailable")},
+		"listed":                       {on, bot, "8.8.8.8:1", "", "", proof(namedBot)},
+		"not listed":                   {on, bot, "1.1.1.1:1", "", "", claim(namedBot, "address_not_listed")},
+		"another agent's address":      {on, bot, "9.9.9.9:1", "", "", claim(namedBot, "address_not_listed")},
+		"private address":              {on, bot, "10.0.0.1:1", "8.8.8.8", "", claim(namedBot, "address_unknown")},
+		"forged header":                {on, bot, "1.1.1.1:1", "8.8.8.8", "", claim(namedBot, "address_not_listed")},
+		"behind a proxy":               {proxied, bot, "10.0.0.1:1", "8.8.8.8", "", proof(namedBot)},
+		"forged entry behind a proxy":  {proxied, bot, "10.0.0.1:1", "8.8.8.8, 1.1.1.1", "", claim(namedBot, "address_not_listed")},
+		"no header behind a proxy":     {proxied, bot, "10.0.0.1:1", "", "", claim(namedBot, "address_unknown")},
+		"two names, neither proven":    {on, "SignedBot NamedBot", "1.1.1.1:1", "", "", claim(signedBot, "address_not_listed")},
+		"two names, the second proven": {on, "SignedBot NamedBot", "8.8.8.8:1", "", "", proof(namedBot)},
+		"signs, but did not":           {on, "SignedBot/1.0", "9.9.9.9:1", "", "", proof(signedBot)},
+		"signature wins":               {on, bot, "8.8.8.8:1", "", "site.example", Result{Status: Verified, Agent: signedBot, Method: "web-bot-auth"}},
+		"a failed signature wins too":  {on, "SignedBot/1.0", "9.9.9.9:1", "", "other.example", Result{Status: Unverified, Claimed: signedBot, Method: "web-bot-auth", Reason: "bad_signature"}},
+	} {
+		r := request("site.example")
+		r.Header.Set("User-Agent", tt.ua)
+		r.RemoteAddr = tt.remote
+		if tt.xff != "" {
+			r.Header.Set("X-Forwarded-For", tt.xff)
+		}
+		if tt.sign != "" {
+			s.sign(r, testAgent, tt.sign)
+		}
+		if got := tt.m.Identify(r); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+
+	// Other signatures say nothing about the sender, so the name still counts.
+	r := request("site.example")
+	r.Header.Set("User-Agent", bot)
+	r.RemoteAddr = "8.8.8.8:1"
+	r.Header.Set("Signature-Input", `sig1=("@method");tag="other"`)
+	r.Header.Set("Signature", "sig1=:AAAA:")
+	got := on.Identify(r)
+	if !reflect.DeepEqual(got, proof(namedBot)) {
+		t.Errorf("another protocol's signature: got %+v", got)
+	}
+	got.Agent.Name = "changed"
+	if again := on.Identify(r); again.Agent.Name != "Named Bot" {
+		t.Error("a caller changed the registry")
+	}
+}
+
+// An update can add and remove named agents and their lists.
+func TestRegistryUpdatesNamedAgents(t *testing.T) {
+	m := newMonitor(t, WithPublishedAddresses())
+	r := request("site.example")
+	r.Header.Set("User-Agent", "NamedBot/1.0")
+	r.RemoteAddr = "8.8.8.8:1"
+	if got := m.Identify(r); got != (Result{}) {
+		t.Errorf("before: got %+v", got)
+	}
+	pins, err := m.acceptRegistry([]byte(`{"version":1,"agents":[],"named_agents":[{"id":"a.example/NamedBot","name":"N","operator":"O","user_agent":"NamedBot","addresses":"https://a.example/list"}]}`))
+	if err != nil || !slices.Equal(pins.AddressLists, []string{"https://a.example/list"}) || len(pins.Agents) != 0 {
+		t.Fatalf("got %+v, %v", pins, err)
+	}
+	if got := m.Identify(r); got.Reason != "list_unavailable" || got.Claimed.ID != "a.example/NamedBot" {
+		t.Errorf("after: got %+v", got)
+	}
+	// Lists are downloaded only for WithPublishedAddresses.
+	if pins, _ := newMonitor(t).acceptRegistry([]byte(`{"version":1,"named_agents":[{"id":"a.example/NamedBot","name":"N","operator":"O","user_agent":"NamedBot","addresses":"https://a.example/list"}]}`)); len(pins.AddressLists) != 0 {
+		t.Errorf("got %+v", pins)
 	}
 }
 
@@ -266,8 +393,8 @@ func TestIdentify(t *testing.T) {
 	s := newSigner(t)
 	i := newMonitor(t, WithStaticKeys(testAgent, s.jwks))
 
-	if r := i.Identify(request("site.example")); r != (Result{}) || r.Status != Unsigned {
-		t.Errorf("unsigned: got %+v", r)
+	if r := i.Identify(request("site.example")); r != (Result{}) || r.Status != Unknown {
+		t.Errorf("unknown: got %+v", r)
 	}
 
 	r := request("Site.example")
@@ -374,6 +501,8 @@ func TestInvalidOptions(t *testing.T) {
 		"empty key set":    WithStaticKeys(testAgent, []byte(`{"keys":[]}`)),
 		"zero validity":    WithMaxValidity(0),
 		"negative timeout": WithFetchTimeout(-1),
+		"no proxies":       WithTrustedProxies(),
+		"proxy name":       WithTrustedProxies("10.0.0.0/8", "proxy.internal"),
 	} {
 		if i, err := New(WithAnyHostname(), o); err == nil || i != nil || !strings.HasPrefix(err.Error(), "hallmonitor: ") {
 			t.Errorf("%s: got %v, %v", name, i, err)
@@ -444,7 +573,7 @@ func TestMiddleware(t *testing.T) {
 	signed, tampered := request("site.example"), request("other.example")
 	s.sign(signed, testAgent, "site.example")
 	s.sign(tampered, testAgent, "site.example")
-	for want, r := range map[Status]*http.Request{Unsigned: request("site.example"), Verified: signed, Unverified: tampered} {
+	for want, r := range map[Status]*http.Request{Unknown: request("site.example"), Verified: signed, Unverified: tampered} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if !ok || got.Status != want {
@@ -464,7 +593,7 @@ func TestMiddleware(t *testing.T) {
 }
 
 func TestStatusString(t *testing.T) {
-	for s, want := range map[Status]string{Unsigned: "unsigned", Unverified: "unverified", Verified: "verified"} {
+	for s, want := range map[Status]string{Unknown: "unknown", Unverified: "unverified", Verified: "verified"} {
 		if s.String() != want {
 			t.Errorf("got %s, want %s", s, want)
 		}
@@ -481,7 +610,7 @@ func TestStatusString(t *testing.T) {
 
 func TestResultJSON(t *testing.T) {
 	for want, r := range map[string]Result{
-		`{"status":"unsigned"}`: {},
+		`{"status":"unknown"}`: {},
 		`{"status":"verified","agent":{"id":"a","name":"n","operator":"o","listed":true},"method":"web-bot-auth"}`: {
 			Status: Verified, Agent: &Agent{"a", "n", "o", true}, Method: "web-bot-auth"},
 		`{"status":"unverified","claimed":{"id":"a","listed":false},"method":"web-bot-auth","reason":"expired"}`: {
@@ -506,11 +635,18 @@ func TestResultJSON(t *testing.T) {
 // BenchmarkIdentify reports the 99th percentile as p99-ns/op. The target is
 // under 100,000 for an Ed25519 key and a warm cache.
 func BenchmarkIdentify(b *testing.B) {
+	setNamedRegistry(b)
 	s := newSigner(b)
-	i := newMonitor(b, WithStaticKeys(testAgent, s.jwks))
+	i := newMonitor(b, WithStaticKeys(testAgent, s.jwks), WithPublishedAddresses())
+	setAddresses(b, i, namedList, "8.8.8.0/24")
 	signed := request("site.example")
 	s.sign(signed, testAgent, "site.example")
-	for name, r := range map[string]*http.Request{"Unsigned": request("site.example"), "Ed25519": signed} {
+	browser := request("site.example")
+	browser.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
+	bot := request("site.example")
+	bot.Header.Set("User-Agent", "Mozilla/5.0 (compatible; NamedBot/1.0; +https://a.example/bot)")
+	bot.RemoteAddr = "8.8.8.8:1"
+	for name, r := range map[string]*http.Request{"Unknown": browser, "PublishedAddress": bot, "Ed25519": signed} {
 		b.Run(name, func(b *testing.B) {
 			took := make([]time.Duration, 0, 1<<16)
 			b.ReportAllocs()

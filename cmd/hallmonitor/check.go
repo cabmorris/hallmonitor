@@ -40,6 +40,7 @@ const (
 	originalURI    = "X-Original-Uri"
 	originalProto  = "X-Original-Proto"
 	originalLength = "X-Original-Content-Length"
+	originalAddr   = "X-Original-Addr"
 )
 
 // fromNginx rebuilds the request that nginx is asking about. auth_request sends
@@ -49,11 +50,13 @@ func fromNginx(r *http.Request) (*http.Request, bool) {
 	method, host, uri := r.Header.Get(originalMethod), r.Header.Get(originalHost), r.Header.Get(originalURI)
 	o.Method, o.Host, o.RequestURI = method, host, uri
 	setScheme(o, r.Header.Get(originalProto))
+	// Without this header the address is unknown. The connection is nginx's own.
+	o.RemoteAddr = r.Header.Get(originalAddr)
 	// nginx drops the body and has to drop its length too.
 	if n := r.Header.Get(originalLength); n != "" {
 		o.Header.Set("Content-Length", n)
 	}
-	for _, name := range []string{originalMethod, originalHost, originalURI, originalProto, originalLength} {
+	for _, name := range []string{originalMethod, originalHost, originalURI, originalProto, originalLength, originalAddr} {
 		o.Header.Del(name)
 	}
 	return o, method != "" && host != "" && uri != ""
@@ -64,6 +67,7 @@ func fromNginx(r *http.Request) (*http.Request, bool) {
 // original Content-Length only if its configuration copies it.
 func fromEnvoy(r *http.Request) (*http.Request, bool) {
 	o := rebuilt(r)
+	o.RemoteAddr = r.RemoteAddr // Envoy appends the client to X-Forwarded-For
 	setScheme(o, r.Header.Get("X-Forwarded-Proto"))
 	o.Header.Del("Content-Length") // describes the check, not the request
 	if n := r.Header.Get(originalLength); n != "" {
@@ -73,7 +77,7 @@ func fromEnvoy(r *http.Request) (*http.Request, bool) {
 	return o, true
 }
 
-// rebuilt copies what a signature can cover.
+// rebuilt copies what a signature can cover. The caller sets the address.
 func rebuilt(r *http.Request) *http.Request {
 	o := (&http.Request{
 		Method:     r.Method,

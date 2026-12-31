@@ -45,7 +45,7 @@ func ExampleMonitor_Identify() {
 
 	r := httptest.NewRequest("GET", "https://example.com/", nil)
 	fmt.Println(monitor.Identify(r).Status)
-	// Output: unsigned
+	// Output: unknown
 }
 
 // Test a handler by giving it a Result. No keys or signatures are needed.

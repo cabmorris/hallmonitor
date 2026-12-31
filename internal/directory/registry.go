@@ -16,12 +16,12 @@ const (
 	maxRegistry      = 4 << 20
 )
 
-// Registry says where to download the list of pinned agents.
+// Registry says where to download the list of what to keep loaded.
 type Registry struct {
 	URL string // https; no downloads if empty
-	// Accept reads a download and returns the agents to pin. If it returns an
-	// error, the earlier list stays in use.
-	Accept func(data []byte) ([]canon.URL, error)
+	// Accept reads a download and returns what to pin. If it returns an error,
+	// the earlier list stays in use.
+	Accept func(data []byte) (Pins, error)
 }
 
 // followRegistry downloads the list now and then about once a day, until Close.
@@ -56,12 +56,13 @@ func (d *Directory) updateRegistry(r Registry) error {
 	if err != nil {
 		return err
 	}
-	urls, err := r.Accept(body)
+	pins, err := r.Accept(body)
 	if err != nil {
 		return err
 	}
-	d.pin(urls)
-	d.log.LogAttrs(d.ctx, slog.LevelDebug, "registry updated", slog.Int("pinned", len(urls)))
+	d.pin(pins.Agents)
+	d.pinLists(pins.AddressLists)
+	d.log.LogAttrs(d.ctx, slog.LevelDebug, "registry updated", slog.Int("pinned", len(pins.Agents)), slog.Int("address_lists", len(pins.AddressLists)))
 	return nil
 }
 

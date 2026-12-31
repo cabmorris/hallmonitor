@@ -24,14 +24,46 @@ Installed copies of Hall Monitor get the new entry within about a day.
 The evidence is a public page on your site that describes the agent. CI fetches
 your directory again and fails if any key in it did not sign the response.
 
+If your agent also names itself in `User-Agent` and you publish its addresses, add
+both to the entry:
+
+```sh
+go run ./cmd/attendance name -user-agent ExampleBot \
+  -addresses https://example.com/bot-addresses.json \
+  https://example.com/.well-known/http-message-signatures-directory
+```
+
 To change or remove your entry, open a pull request or an issue.
+
+## Add an agent that does not sign
+
+An agent without keys needs a word in `User-Agent` that names it, and a public
+list of the addresses that it sends from.
+
+```sh
+go run ./cmd/attendance name -user-agent ExampleBot \
+  -addresses https://example.com/bot-addresses.json \
+  -name "Example Bot" -operator "Example" \
+  -source operator-doc -evidence https://example.com/bot \
+  example.com
+```
+
+- Its ID is `example.com/ExampleBot`. It never changes, even if the agent starts to sign.
+- The list is JSON: `{"prefixes": [{"ipv4Prefix": "192.0.2.0/24"}]}`, with `ipv6Prefix` for IPv6.
+- The list must be on the domain in the ID, or a subdomain of it.
+- The evidence must be a page on the operator's site that gives both the `User-Agent` and the list.
+- List only addresses that the agent sends from. A cloud provider's shared ranges are not accepted.
+
+**A wrong list proves the wrong sender.** CI fetches each new list and prints a
+`REVIEW` line. The maintainer opens the evidence page and compares both before
+merging.
 
 ## Update the registry
 
 | Command | Purpose |
 |---|---|
 | `go run ./cmd/attendance probe example.com` | See whether a domain publishes keys |
-| `go run ./cmd/attendance refresh` | Fetch every agent again and record key changes |
+| `go run ./cmd/attendance refresh` | Fetch every agent again, record key changes, and report address lists that fail |
 | `go run ./cmd/attendance check` | Validate the files |
 
 - Take names and URLs only from the operator's own site.

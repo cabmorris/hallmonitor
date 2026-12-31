@@ -42,7 +42,9 @@
           "change": "added",
           "thumbprint": "cBovpyiY9PIQIFEfaw7w_0Wwwwx4UF2LY6w0lQURHBU"
         }
-      ]
+      ],
+      "user_agent": "Google-Agent",
+      "addresses": "https://developers.google.com/static/crawling/ipranges/user-triggered-agents.json"
     },
     {
       "url": "https://agent.rtrvr.ai/.well-known/http-message-signatures-directory",
@@ -879,6 +881,38 @@
           "thumbprint": "5hbjTA0RjjhxRRquk32fSeRWfTgAdSHCZMK1afI1qvI"
         }
       ]
+    }
+  ],
+  "named_agents": [
+    {
+      "id": "mistral.ai/MistralAI-User",
+      "name": "MistralAI-User",
+      "operator": "Mistral AI",
+      "user_agent": "MistralAI-User",
+      "addresses": "https://mistral.ai/mistralai-user-ips.json",
+      "source": "operator-doc",
+      "evidence": "https://docs.mistral.ai/robots",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "openai.com/ChatGPT-User",
+      "name": "ChatGPT-User",
+      "operator": "OpenAI",
+      "user_agent": "ChatGPT-User",
+      "addresses": "https://openai.com/chatgpt-user.json",
+      "source": "operator-doc",
+      "evidence": "https://developers.openai.com/api/docs/bots",
+      "first_seen": "2026-12-31"
+    },
+    {
+      "id": "perplexity.ai/Perplexity-User",
+      "name": "Perplexity-User",
+      "operator": "Perplexity",
+      "user_agent": "Perplexity-User",
+      "addresses": "https://www.perplexity.ai/perplexity-user.json",
+      "source": "operator-doc",
+      "evidence": "https://docs.perplexity.ai/guides/bots",
+      "first_seen": "2026-12-31"
     }
   ]
 }

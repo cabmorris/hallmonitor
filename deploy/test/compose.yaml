@@ -8,6 +8,11 @@ x-hallmonitor: &hallmonitor
   environment: &env
     HALLMONITOR_HOSTNAMES: site.example
     HALLMONITOR_STATIC_KEYS: https://agent.example/keys=/keys/keys.json
+    # The registry of this checkout, and not the one on main.
+    HALLMONITOR_REGISTRY_UPDATES: "false"
+    HALLMONITOR_PUBLISHED_ADDRESSES: "true"
+    # Docker's networks, so the host that sends the tests counts as a proxy too.
+    HALLMONITOR_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     HALLMONITOR_LOG_LEVEL: debug
 
 services:

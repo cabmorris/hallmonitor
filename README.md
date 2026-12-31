@@ -1,19 +1,28 @@
 # Hall Monitor
 
-Hall Monitor tells you which bot or agent sent an HTTP request. It checks
-[Web Bot Auth](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/)
-signatures and returns one of three statuses:
+Hall Monitor tells you which bot or agent sent an HTTP request, and whether that
+is proven. It returns one of three statuses:
 
 | Status | Meaning |
 |---|---|
-| `verified` | A key published at the agent's URL signed the request |
-| `unverified` | The request is signed, but the signature could not be proven. The agent is only a claim |
-| `unsigned` | No Web Bot Auth signature. The sender is unknown |
+| `verified` | The agent is proven |
+| `unverified` | The request names an agent, but that is not proven. The agent is only a claim |
+| `unknown` | Nothing in the request identifies its sender |
+
+An agent can be identified in three ways:
+
+| Method | Evidence | Status |
+|---|---|---|
+| `web-bot-auth` | A [Web Bot Auth](https://datatracker.ietf.org/doc/draft-ietf-webbotauth-httpsig-protocol/) signature, made with a key published at the agent's URL | `verified`, or `unverified` if the check fails |
+| `published-ip` | The `User-Agent` names a known agent, and the request came from an address that its operator publishes | `verified` |
+| `user-agent` | The `User-Agent` names a known agent, and nothing proves it | `unverified` |
+
+`published-ip` is weaker than a signature, so you [turn it on](#prove-agents-that-do-not-sign).
 
 It does not:
 
 - allow, block or rate-limit requests
-- detect bots that do not sign
+- detect bots that do not say what they are
 - say that a request came from a person
 - say that a verified agent is well behaved
 - stop a signed request from being replayed before it expires
@@ -52,6 +61,8 @@ Without the middleware, call `monitor.Identify(r)`. It needs Go 1.26 or later.
 | `WithHostnames` | The hosts that you serve. Signatures made for other hosts are not accepted |
 | `WithAnyHostname` | Accept signatures for any host. Safe only if something in front rejects requests for hosts that you do not serve |
 | `WithTrustForwardedHost` | Read the host from `X-Forwarded-Host`. Use only behind a proxy that sets it |
+| `WithPublishedAddresses` | Also prove an agent by the addresses that its operator publishes |
+| `WithTrustedProxies` | The proxies in front of you, whose `X-Forwarded-For` gives the client's address |
 | `WithRegistryOnly` | Verify only agents in the registry |
 | `WithoutRegistryUpdates` | Use only the registry built into this version |
 | `WithStaticKeys` | Supply an agent's keys, so they are never fetched |
@@ -59,6 +70,33 @@ Without the middleware, call `monitor.Identify(r)`. It needs Go 1.26 or later.
 | `WithFetchTimeout` | Longest wait for keys that are not cached. Default 1 second |
 | `WithCacheFile` | Keep the key cache between runs |
 | `WithLogger` | Log each signature at debug level |
+
+### Prove agents that do not sign
+
+Many agents name themselves in `User-Agent` and do not sign. Some of their
+operators publish the addresses that they send from. `WithPublishedAddresses`
+checks both:
+
+```go
+monitor, err := hallmonitor.New(
+	hallmonitor.WithHostnames("example.com"),
+	hallmonitor.WithPublishedAddresses(),
+	hallmonitor.WithTrustedProxies("10.0.0.0/8"), // only behind a proxy
+)
+```
+
+| Agent | `User-Agent` contains | ID |
+|---|---|---|
+| ChatGPT-User | `ChatGPT-User` | `openai.com/ChatGPT-User` |
+| Google-Agent | `Google-Agent` | `https://agent.bot.goog/.well-known/http-message-signatures-directory` |
+| MistralAI-User | `MistralAI-User` | `mistral.ai/MistralAI-User` |
+| Perplexity-User | `Perplexity-User` | `perplexity.ai/Perplexity-User` |
+
+- **Behind a proxy or load balancer, set `WithTrustedProxies`.** Otherwise every request comes from the proxy's address, and the reason is `address_unknown`. List only your own proxies, because anyone in the list can choose the address that is checked.
+- An address is weaker proof than a signature. It covers everyone who can send from that address.
+- Without the option, these agents are `unverified` with the reason `address_not_checked`.
+- A signature always wins. If it fails, the request is `unverified`, whatever its address.
+- The lists are downloaded in the background, from the operators' sites. A list is used for up to 7 days after its last download.
 
 ## Use the sidecar
 
@@ -84,14 +122,14 @@ go run ./cmd/hallmonitor-sign directory -key key.pem > keys.json
 go run ./examples/server -keys keys.json
 ```
 
-In another terminal, send an unsigned request and a signed one:
+In another terminal, send a request without a signature and one with it:
 
 ```sh
 curl http://localhost:8080/
 go run ./cmd/hallmonitor-sign send -key key.pem -agent https://agent.example/keys http://localhost:8080/
 ```
 
-The replies are `{"status":"unsigned"}` and
+The replies are `{"status":"unknown"}` and
 `{"status":"verified","agent":{"id":"https://agent.example/keys","listed":false},"method":"web-bot-auth"}`.
 
 `hallmonitor-sign` is for testing. Do not use it to sign for a production agent.
@@ -105,8 +143,9 @@ The replies are `{"status":"unsigned"}` and
 
 ### Recognize an agent
 
-Compare `Agent.ID` with the agent's `url` in
-[`yearbook/agents.json`](yearbook/agents.json). For example:
+Compare `Agent.ID` with the agent's `id` in
+[`yearbook/agents.json`](yearbook/agents.json), or with its `url` if it has no
+`id`. For example:
 
 | Agent | ID |
 |---|---|
@@ -123,7 +162,7 @@ if res.Agent != nil && res.Agent.ID == chatGPT {
 ```
 
 - Compare the whole ID, and do not parse it.
-- The same agent URL gives the same ID in every version, so you can store it.
+- An agent has the same ID in every version and with every method, so you can store it.
 - An agent that moves its keys to another URL gets a new ID.
 - Do not compare `Agent.Name`. A name is a label and can change.
 
@@ -153,7 +192,8 @@ Later requests use the cache and make no network calls.
 ## The registry
 
 [`yearbook/`](yearbook/) lists known agents. Every entry was fetched from the
-agent's own domain and records where it was found.
+agent's own domain and records where it was found. Agents that publish keys are in
+`agents`, and those that publish only addresses are in `named_agents`.
 
 **Hall Monitor keeps its copy up to date.** It downloads `agents.json` from this
 repository's `main` branch at startup and about once a day. The download sends no
@@ -161,7 +201,8 @@ data about your traffic. `WithoutRegistryUpdates` turns it off.
 
 - A new agent gets its name without an upgrade. A person reviews every new entry before it is merged.
 - If a download fails or the file is not valid, the last good list stays in use. The first one is built in.
-- The registry only gives names to agent URLs. Keys always come from the agent, so a wrong entry cannot make a request verify as another agent.
+- Keys always come from the agent, so a wrong entry cannot make a signature verify as another agent's.
+- With `WithPublishedAddresses`, the registry also says where each operator's address list is. A wrong entry could then prove the wrong sender, so a new list gets a stricter review.
 - Agents that are not listed can still be verified, except with `WithRegistryOnly`.
 
 | File | Contents |
@@ -187,8 +228,8 @@ can still change, so releases stay at v0 until it is nearly final.
 ## Speed
 
 `go test -bench Identify .` reports the 99th percentile. On an Apple silicon
-laptop, checking an Ed25519 signature with cached keys took 82µs, and an unsigned
-request took under 0.1µs.
+laptop, checking an Ed25519 signature with cached keys took 82µs. A browser's
+request took under 1µs, and an agent proven by its address about 3µs.
 
 ## License
 

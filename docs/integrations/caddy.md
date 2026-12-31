@@ -15,3 +15,6 @@ example.com {
 
 Caddy keeps the `Host` header by default. Do not set `header_up Host`, and do not
 use `uri` or `handle_path` to rewrite the path before the sidecar.
+
+To use `HALLMONITOR_PUBLISHED_ADDRESSES`, set `HALLMONITOR_TRUSTED_PROXIES` to
+Caddy's own addresses. Caddy replaces an `X-Forwarded-For` that a client sends.

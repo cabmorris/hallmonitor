@@ -18,3 +18,6 @@ http:
 
 Traefik keeps the `Host` header by default. Leave `passHostHeader` on, and do not
 use `StripPrefix`, `AddPrefix` or `ReplacePath` on this router.
+
+To use `HALLMONITOR_PUBLISHED_ADDRESSES`, set `HALLMONITOR_TRUSTED_PROXIES` to
+Traefik's own addresses. Traefik replaces an `X-Forwarded-For` that a client sends.
