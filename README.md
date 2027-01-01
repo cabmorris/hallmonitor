@@ -232,6 +232,7 @@ can still change, so releases stay at v0 until it is nearly final.
 | Algorithms | Ed25519, RSA-PSS with SHA-512, ECDSA P-256 with SHA-256 |
 | `Signature-Agent` | The dictionary form, and the older bare string |
 | Agent URL without a path | Means `/.well-known/http-message-signatures-directory` on that host. The draft says to fetch the URL as sent, but Google's agent sends its origin and publishes its keys at that path |
+| `keyid` | The key's thumbprint, or its `kid` if only one of the agent's keys has it. The draft allows only the thumbprint, but Google's agent is reported to send the `kid` |
 | Limits | 4 signatures per request, 8 KiB per signature header |
 
 ## Speed

@@ -60,8 +60,8 @@ func (d *Directory) writeSnapshot() error {
 			return true
 		}
 		keys := make([]*jwk.Key, 0, len(set.byID))
-		for _, k := range set.byID {
-			if k.Type != jwk.Unsupported {
+		for id, k := range set.byID {
+			if id == k.Thumbprint && k.Type != jwk.Unsupported {
 				keys = append(keys, k)
 			}
 		}

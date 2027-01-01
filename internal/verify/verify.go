@@ -68,7 +68,7 @@ type Keys interface {
 }
 
 // StaticKeys holds keys supplied in configuration, by agent URL key and then
-// thumbprint.
+// as in jwk.Index.
 type StaticKeys map[string]map[string]*jwk.Key
 
 // Add parses jwks and stores its keys for agent.
@@ -77,11 +77,7 @@ func (s StaticKeys) Add(agent canon.URL, jwks []byte) error {
 	if err != nil {
 		return err
 	}
-	set := make(map[string]*jwk.Key, len(keys))
-	for i := range keys {
-		set[keys[i].Thumbprint] = &keys[i]
-	}
-	s[agent.Key] = set
+	s[agent.Key] = jwk.Index(keys)
 	return nil
 }
 
@@ -384,6 +380,8 @@ func (v *Verifier) reason(ctx context.Context, s *scratch, m *sigbase.Message, l
 	switch {
 	case key == nil:
 		return KeyUnavailable
+	case !v.allowTestKeys && isTestKey(key.Thumbprint): // keyid can be a kid
+		return TestKey
 	case key.Type == jwk.Unsupported:
 		return UnsupportedKey
 	case want != jwk.Unsupported && want != key.Type:
@@ -491,11 +489,11 @@ func keyType(alg string) jwk.Type {
 	return jwk.Unsupported
 }
 
-// isTestKey reports whether keyID names a public test key: the asymmetric keys
+// isTestKey reports whether a thumbprint names a public test key: the asymmetric keys
 // in RFC 9421 appendix B.1, whose private halves are published. Draft -01
 // section 6.8 says to reject them.
-func isTestKey(keyID string) bool {
-	switch keyID {
+func isTestKey(thumbprint string) bool {
+	switch thumbprint {
 	case "BHj8s0GPnMEQtkaULIM-PLgEhLBbuGUQ1vMxmBWZzEo", // test-key-rsa
 		"oD0HwocPBSfpNy5W3bpJeyFGY_IQ_YpqxSjQ3Yd-CLA", // test-key-rsa-pss
 		"ydQXMtvbsOsZyFir-Y7A8t7fKEM1gbKPvyFkdpu4fvI", // test-key-ecc-p256

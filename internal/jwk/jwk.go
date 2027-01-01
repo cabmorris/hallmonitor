@@ -23,6 +23,7 @@ const (
 	MaxKeys    = 32
 	MinRSABits = 2048
 	MaxRSABits = 4096
+	MaxKeyID   = 256 // bytes in a kid; a longer one is ignored
 )
 
 var (
@@ -51,11 +52,13 @@ type Key struct {
 	Type       Type
 	Public     crypto.PublicKey // nil when Type is Unsupported
 	Thumbprint string           // base64url SHA-256 thumbprint
+	KeyID      string           // kid; empty when absent, or when another key in the set has it
 	NotBefore  int64            // Unix seconds; math.MinInt64 when absent
 	NotAfter   int64            // Unix seconds; math.MaxInt64 when absent
 }
 
 type rawKey struct {
+	Kid    any      `json:"kid"` // any type, so that a bad one does not disable the key
 	Kty    string   `json:"kty"`
 	Crv    string   `json:"crv"`
 	X      string   `json:"x"`
@@ -71,8 +74,9 @@ type rawKey struct {
 
 // ParseSet parses a key set. It skips entries that are malformed and entries
 // whose type has no public form, so one bad entry does not disable the others.
-// The kid member is ignored: keys are identified by the thumbprint computed
-// here, which is what a Web Bot Auth keyid must be (draft -01 section 5.2).
+//
+// Keys are identified by the thumbprint computed here, which is what a Web Bot
+// Auth keyid must be (draft -01 section 5.2). See Index for the use of kid.
 func ParseSet(data []byte) ([]Key, error) {
 	if len(data) > MaxSize {
 		return nil, ErrLimit
@@ -92,7 +96,44 @@ func ParseSet(data []byte) ([]Key, error) {
 			keys = append(keys, k)
 		}
 	}
+	dropSharedKeyIDs(keys)
 	return keys, nil
+}
+
+// dropSharedKeyIDs clears every kid that two different keys have, because it
+// does not say which key signed.
+func dropSharedKeyIDs(keys []Key) {
+	first := make(map[string]string, len(keys)) // kid to thumbprint
+	shared := map[string]bool{}
+	for _, k := range keys {
+		if t, ok := first[k.KeyID]; ok && t != k.Thumbprint {
+			shared[k.KeyID] = true
+		}
+		first[k.KeyID] = k.Thumbprint
+	}
+	for i := range keys {
+		if shared[keys[i].KeyID] {
+			keys[i].KeyID = ""
+		}
+	}
+}
+
+// Index maps the values of keyid that select each key: its thumbprint, and its
+// kid if no key has that as a thumbprint.
+//
+// Draft -01 section 5.2 allows only the thumbprint. Google's agent sends the
+// kid, so accepting it departs from the draft (PLAN.md section 7).
+func Index(keys []Key) map[string]*Key {
+	m := make(map[string]*Key, 2*len(keys))
+	for i := range keys {
+		m[keys[i].Thumbprint] = &keys[i]
+	}
+	for i := range keys {
+		if id := keys[i].KeyID; id != "" && m[id] == nil {
+			m[id] = &keys[i]
+		}
+	}
+	return m
 }
 
 func parseKey(data []byte) (Key, bool) {
@@ -103,6 +144,9 @@ func parseKey(data []byte) (Key, bool) {
 	k := Key{NotBefore: math.MinInt64, NotAfter: math.MaxInt64}
 	if !setTime(&k.NotBefore, r.Nbf) || !setTime(&k.NotAfter, r.Exp) {
 		return Key{}, false
+	}
+	if kid, ok := r.Kid.(string); ok && len(kid) <= MaxKeyID {
+		k.KeyID = kid
 	}
 	var alg []string // JWK alg values that permit the algorithm used here
 	switch r.Kty {
@@ -205,7 +249,7 @@ func thumbprint(canonical string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// MarshalJSON encodes k's public members and validity times. It fails for an
+// MarshalJSON encodes k's public members, kid and validity times. It fails for an
 // Unsupported key, whose members are not kept.
 func (k Key) MarshalJSON() ([]byte, error) {
 	enc := base64.RawURLEncoding.EncodeToString
@@ -223,6 +267,9 @@ func (k Key) MarshalJSON() ([]byte, error) {
 		m["kty"], m["n"], m["e"] = "RSA", enc(pub.N.Bytes()), enc(big.NewInt(int64(pub.E)).Bytes())
 	default:
 		return nil, errors.New("jwk: unsupported key cannot be encoded")
+	}
+	if k.KeyID != "" {
+		m["kid"] = k.KeyID
 	}
 	if k.NotBefore != math.MinInt64 {
 		m["nbf"] = k.NotBefore

@@ -254,16 +254,18 @@ func TestUnknownKeyID(t *testing.T) {
 	s.wantHits(t, 2)
 }
 
-// A key belongs to the agent URL it was fetched from and to no other.
+// A key belongs to the agent URL it was fetched from and to no other, whether
+// keyid is its thumbprint or its kid.
 func TestKeyIsBoundToAgent(t *testing.T) {
 	e, a, b := newEnv(t, Config{}), newJWK(t), newJWK(t)
+	a.jwk = strings.Replace(a.jwk, "{", `{"kid":"short",`, 1)
 	e.site("/a", a)
 	e.site("/b", b)
 	ua, ub := agentURL(t, "https://a.example.com/a"), agentURL(t, "https://a.example.com/b")
-	if !e.has(ua, a.id) || !e.has(ub, b.id) {
+	if !e.has(ua, a.id) || !e.has(ua, "short") || !e.has(ub, b.id) {
 		t.Fatal("keys not found")
 	}
-	if e.has(ua, b.id) || e.has(ub, a.id) {
+	if e.has(ua, b.id) || e.has(ub, a.id) || e.has(ub, "short") {
 		t.Error("one agent's key was returned for another")
 	}
 }
@@ -462,6 +464,7 @@ func TestPinned(t *testing.T) {
 func TestSnapshot(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "cache.json")
 	k := newJWK(t)
+	k.jwk = strings.Replace(k.jwk, "{", `{"kid":"short",`, 1)
 	e := newEnv(t, Config{CacheFile: file})
 	s := e.site("/k", k)
 	private := e.site("/private", k)
@@ -484,7 +487,7 @@ func TestSnapshot(t *testing.T) {
 	}
 
 	e.restart(Config{CacheFile: file, InlineTimeout: 5 * time.Second})
-	if !e.has(u, k.id) {
+	if !e.has(u, k.id) || !e.has(u, "short") {
 		t.Error("the restored key is missing")
 	}
 	s.wantHits(t, 1)

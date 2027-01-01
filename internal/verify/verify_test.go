@@ -309,8 +309,12 @@ func TestReasons(t *testing.T) {
 	future := edSigner(t, fmt.Sprintf(`,"nbf":%d`, testNow+1))
 	encryption := edSigner(t, `,"use":"enc"`)
 	rfcKey := signer{keyID: "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U", sign: good.sign}
+	// Google's agent sends the kid of its key as keyid.
+	named := edSigner(t, `,"kid":"short"`)
+	shared, shared2 := edSigner(t, `,"kid":"shared"`), edSigner(t, `,"kid":"shared"`)
+	disguised := signer{jwk: `{"kty":"OKP","crv":"Ed25519","x":"JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs","kid":"disguised"}`, sign: good.sign}
 	v := verifier(t, Config{Hostnames: []string{"site.test"}}, map[string][]signer{
-		agentURL:                    {good, ec, expired, future, encryption},
+		agentURL:                    {good, ec, expired, future, encryption, named, shared, shared2, disguised},
 		"https://stranger.test/key": {stranger},
 	})
 	window := func(created, expires int) string {
@@ -334,6 +338,12 @@ func TestReasons(t *testing.T) {
 		{"created within skew", "", sign(good, covered("s")+window(60, 120))},
 		{"expired within skew", "", sign(good, covered("s")+window(-120, -60))},
 		{"longest window", "", sign(good, covered("s")+window(0, day))},
+
+		{"kid as keyid", "", sign(named, `("@target-uri" "@method" "signature-agent";key="s")`+params("short"))},
+		{"thumbprint of a key with a kid", "", sign(named, covered("s")+params(named.keyID))},
+		{"kid of another key", BadSignature, sign(good, covered("s")+params("short"))},
+		{"kid of two keys", KeyUnavailable, sign(shared, covered("s")+params("shared"))},
+		{"kid of a test key", TestKey, sign(disguised, covered("s")+params("disguised"))},
 
 		{"no agent header", Malformed, func(m *sigbase.Message) { sign(good, valid)(m); m.Header.Del("Signature-Agent") }},
 		{"unparseable agent header", Malformed, func(m *sigbase.Message) { sign(good, valid)(m); m.Header.Set("Signature-Agent", "s=(") }},

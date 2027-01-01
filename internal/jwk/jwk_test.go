@@ -184,6 +184,7 @@ func FuzzParseSet(f *testing.F) {
 		f.Add(data)
 	}
 	f.Add([]byte(`{"keys":[{"kty":"OKP","crv":"Ed25519","x":"` + edX + `","nbf":1,"exp":2e3,"use":"sig"}]}`))
+	f.Add([]byte(`{"keys":[{"kid":"a","kty":"OKP","crv":"Ed25519","x":"` + edX + `"}]}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ks, err := ParseSet(data)
 		if err != nil {
@@ -192,7 +193,15 @@ func FuzzParseSet(f *testing.F) {
 		if len(ks) > MaxKeys {
 			t.Fatalf("%d keys", len(ks))
 		}
+		for id, k := range Index(ks) {
+			if id != k.Thumbprint && id != k.KeyID {
+				t.Fatalf("%q selects %+v", id, k)
+			}
+		}
 		for _, k := range ks {
+			if len(k.KeyID) > MaxKeyID {
+				t.Fatalf("kid of %d bytes", len(k.KeyID))
+			}
 			if len(k.Thumbprint) != 43 || (k.Public == nil) != (k.Type == Unsupported) {
 				t.Fatalf("inconsistent key %+v", k)
 			}
@@ -229,6 +238,7 @@ func TestMarshalRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys[0].NotBefore, keys[0].NotAfter = 100, 200
+	keys[1].KeyID = "short"
 	out, err := json.Marshal(map[string]any{"keys": keys})
 	if err != nil {
 		t.Fatal(err)
@@ -239,5 +249,39 @@ func TestMarshalRoundTrip(t *testing.T) {
 	}
 	if _, err := json.Marshal(Key{}); err == nil {
 		t.Error("encoded an unsupported key")
+	}
+}
+
+func TestIndex(t *testing.T) {
+	const other = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"
+	key := func(x, kid string) string {
+		return `{"kty":"OKP","crv":"Ed25519","x":"` + x + `","kid":` + kid + `}`
+	}
+	a, _ := one(t, key(edX, `""`))
+	b, _ := one(t, key(other, `""`))
+	for _, tt := range []struct {
+		name, keys, id, want string // want is a thumbprint, or "" for no key
+	}{
+		{"kid", key(edX, `"a"`) + "," + key(other, `"b"`), "b", b.Thumbprint},
+		{"thumbprint of a key with a kid", key(edX, `"a"`), a.Thumbprint, a.Thumbprint},
+		{"kid of two keys", key(edX, `"a"`) + "," + key(other, `"a"`), "a", ""},
+		{"thumbprint of a key that shares its kid", key(edX, `"a"`) + "," + key(other, `"a"`), b.Thumbprint, b.Thumbprint},
+		{"one key listed twice", key(edX, `"a"`) + "," + key(edX, `"a"`), "a", a.Thumbprint},
+		{"kid that is another key's thumbprint", key(edX, `"`+b.Thumbprint+`"`) + "," + key(other, `"b"`), b.Thumbprint, b.Thumbprint},
+		{"empty kid", key(edX, `""`), "", ""},
+		{"long kid", key(edX, `"`+strings.Repeat("a", MaxKeyID+1)+`"`), strings.Repeat("a", MaxKeyID+1), ""},
+		{"key whose kid is not a string", key(edX, `7`), a.Thumbprint, a.Thumbprint},
+	} {
+		ks, err := ParseSet([]byte(`{"keys":[` + tt.keys + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if k := Index(ks)[tt.id]; k != nil {
+			got = k.Thumbprint
+		}
+		if got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }

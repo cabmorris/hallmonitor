@@ -106,7 +106,7 @@ type entry struct {
 
 // keySet is the result of one fetch. It is immutable.
 type keySet struct {
-	byID    map[string]*jwk.Key
+	byID    map[string]*jwk.Key // from jwk.Index
 	fetched time.Time
 	refresh time.Time
 	expires time.Time
@@ -399,14 +399,11 @@ func (d *Directory) fetch(u canon.URL, timeout time.Duration) (*keySet, error) {
 // lifetime, so that directories fetched together are not refreshed together.
 func newKeySet(keys []jwk.Key, from, expires time.Time, noStore bool) *keySet {
 	s := &keySet{
-		byID:    make(map[string]*jwk.Key, len(keys)),
+		byID:    jwk.Index(keys),
 		fetched: from,
 		expires: expires,
 		refresh: from.Add(time.Duration(float64(expires.Sub(from)) * (0.8 + 0.1*rand.Float64()))),
 		noStore: noStore,
-	}
-	for i := range keys {
-		s.byID[keys[i].Thumbprint] = &keys[i]
 	}
 	return s
 }

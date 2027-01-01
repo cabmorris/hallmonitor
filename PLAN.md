@@ -214,7 +214,7 @@ SSRF guard, applied to every fetch:
    - Check `created`, `expires`, the window limit and clock skew.
    - Check required components: `@authority` or `@target-uri`, plus `signature-agent` (with the label's `key` parameter in dictionary form, without it in legacy form).
    - Check the authority against configured hostnames.
-   - Resolve the key by `(agent URL, keyid)`. Reject known test keys and keys outside `nbf` / `exp`.
+   - Resolve the key by `(agent URL, keyid)`, as described below. Reject known test keys and keys outside `nbf` / `exp`.
    - Build the signature base and verify it.
 5. Choose the primary agent: the first verified signature in header order. If none verified, use the first signature and its reason.
 6. Attach registry metadata: name, operator, listed.
@@ -231,6 +231,18 @@ A request without a Web Bot Auth signature is identified by name:
 5. If the request names several agents, a proven one wins. If none is proven, use the first.
 
 A signature that fails stays `Unverified`, even if the address matches. The caller must be able to see the failure.
+
+Rules for `keyid`, all within the directory of the agent that the request names:
+
+| `keyid` | Key used |
+|---|---|
+| The thumbprint of a key | That key |
+| The `kid` of one key, and no key's thumbprint | That key |
+| A `kid` that two different keys have | None. The reason is `key_unavailable` |
+| A `kid` longer than 256 bytes | None. The reason is `key_unavailable` |
+
+- Accepting a `kid` departs from draft -01 section 5.2, which says that `keyid` must be the thumbprint. Google's directory gives its keys short `kid` values, and other verifiers report that its agent sends them as `keyid` (checked 2027-01-01).
+- The key that is found is checked against the known test keys by its thumbprint, so a `kid` cannot hide one.
 
 Agent URL rules:
 
