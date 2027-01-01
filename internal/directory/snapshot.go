@@ -60,10 +60,15 @@ func (d *Directory) writeSnapshot() error {
 			return true
 		}
 		keys := make([]*jwk.Key, 0, len(set.byID))
-		for _, k := range set.byID {
-			if k.Type != jwk.Unsupported {
-				keys = append(keys, k)
+		for id, k := range set.byID {
+			if k.Type == jwk.Unsupported || id != k.Thumbprint {
+				continue // a label leads to a key that is listed by its thumbprint too
 			}
+			c := *k
+			if set.byID[c.Label] != k {
+				c.Label = "" // it finds no key now, and must not after a restart
+			}
+			keys = append(keys, &c)
 		}
 		raw, err := json.Marshal(keys)
 		if err != nil {

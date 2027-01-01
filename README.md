@@ -195,6 +195,7 @@ Later requests use the cache and make no network calls.
 - Fetches use HTTPS only, follow no redirects and never connect to a private address. No option turns this off.
 - Keys are cached for as long as the agent's response allows, between 5 minutes and 24 hours.
 - **The 5-minute minimum also applies to `no-store` and `no-cache`.** This departs from RFC 9111. ChatGPT's directory is served with `no-store`, and honoring it would mean a fetch for every request. Directories served with `no-store` are not written to the cache file.
+- **A short key ID is accepted if the agent publishes a key with that `kid`.** The draft requires the key's thumbprint instead. Google's agent sends short IDs. The signature must still match the key, and an ID that two of the agent's keys share is refused.
 - A key that an agent withdraws can stay in use until its cache entry expires, or up to an hour longer if the agent's directory cannot be reached.
 - At startup, Hall Monitor fetches the keys of every agent in the registry.
 

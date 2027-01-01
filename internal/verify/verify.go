@@ -68,7 +68,7 @@ type Keys interface {
 }
 
 // StaticKeys holds keys supplied in configuration, by agent URL key and then
-// thumbprint.
+// key ID.
 type StaticKeys map[string]map[string]*jwk.Key
 
 // Add parses jwks and stores its keys for agent.
@@ -77,11 +77,7 @@ func (s StaticKeys) Add(agent canon.URL, jwks []byte) error {
 	if err != nil {
 		return err
 	}
-	set := make(map[string]*jwk.Key, len(keys))
-	for i := range keys {
-		set[keys[i].Thumbprint] = &keys[i]
-	}
-	s[agent.Key] = set
+	s[agent.Key] = jwk.Index(keys)
 	return nil
 }
 
@@ -384,6 +380,8 @@ func (v *Verifier) reason(ctx context.Context, s *scratch, m *sigbase.Message, l
 	switch {
 	case key == nil:
 		return KeyUnavailable
+	case !v.allowTestKeys && isTestKey(key.Thumbprint): // under a label of its own
+		return TestKey
 	case key.Type == jwk.Unsupported:
 		return UnsupportedKey
 	case want != jwk.Unsupported && want != key.Type:

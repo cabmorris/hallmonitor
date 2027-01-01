@@ -41,7 +41,7 @@ Hall Monitor identifies bots and agents from HTTP requests, by Web Bot Auth sign
 
 ## Spec
 
-- Pinned to `draft-ietf-webbotauth-httpsig-protocol-01`. When the spec and this file disagree, stop and ask. The known exceptions are in `PLAN.md` section 6 (`no-store`) and section 7 (legacy URLs).
+- Pinned to `draft-ietf-webbotauth-httpsig-protocol-01`. When the spec and this file disagree, stop and ask. The known exceptions are in `PLAN.md` section 6 (`no-store`) and section 7 (legacy URLs, short key IDs).
 - Where the spec is ambiguous or contradicts itself, follow the choice recorded in `PLAN.md`. Note the contradiction in a code comment with the section number.
 - Keep the draft's test vectors in `testdata/` and run them in CI.
 
