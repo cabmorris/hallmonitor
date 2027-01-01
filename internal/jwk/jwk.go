@@ -23,6 +23,7 @@ const (
 	MaxKeys    = 32
 	MinRSABits = 2048
 	MaxRSABits = 4096
+	maxLabel   = 256 // bytes in a kid
 )
 
 var (
@@ -51,12 +52,14 @@ type Key struct {
 	Type       Type
 	Public     crypto.PublicKey // nil when Type is Unsupported
 	Thumbprint string           // base64url SHA-256 thumbprint
+	Label      string           // the kid member, which the operator chooses; may be empty
 	NotBefore  int64            // Unix seconds; math.MinInt64 when absent
 	NotAfter   int64            // Unix seconds; math.MaxInt64 when absent
 }
 
 type rawKey struct {
 	Kty    string   `json:"kty"`
+	Kid    any      `json:"kid"` // a kid of another type does not spoil the key
 	Crv    string   `json:"crv"`
 	X      string   `json:"x"`
 	Y      string   `json:"y"`
@@ -71,8 +74,8 @@ type rawKey struct {
 
 // ParseSet parses a key set. It skips entries that are malformed and entries
 // whose type has no public form, so one bad entry does not disable the others.
-// The kid member is ignored: keys are identified by the thumbprint computed
-// here, which is what a Web Bot Auth keyid must be (draft -01 section 5.2).
+// A key is identified by the thumbprint computed here, and its kid is only a
+// label. See Index.
 func ParseSet(data []byte) ([]Key, error) {
 	if len(data) > MaxSize {
 		return nil, ErrLimit
@@ -103,6 +106,9 @@ func parseKey(data []byte) (Key, bool) {
 	k := Key{NotBefore: math.MinInt64, NotAfter: math.MaxInt64}
 	if !setTime(&k.NotBefore, r.Nbf) || !setTime(&k.NotAfter, r.Exp) {
 		return Key{}, false
+	}
+	if s, _ := r.Kid.(string); len(s) <= maxLabel {
+		k.Label = s
 	}
 	var alg []string // JWK alg values that permit the algorithm used here
 	switch r.Kty {
@@ -166,6 +172,37 @@ func parseKey(data []byte) (Key, bool) {
 	return k, true
 }
 
+// Index maps the key IDs that a signature can use to the keys of one agent.
+//
+// Draft -01 section 5.2 says that a keyid MUST be a thumbprint, and section 5.5
+// that a kid at the well-known path MUST be one too. Google sends and publishes
+// short labels instead, so a label also finds its key. A thumbprint always wins
+// over a label, and a label that two keys share finds neither. The label only
+// selects among the agent's own keys: the signature must still verify.
+func Index(keys []Key) map[string]*Key {
+	byID := make(map[string]*Key, len(keys))
+	for i := range keys {
+		byID[keys[i].Thumbprint] = &keys[i]
+	}
+	labels := map[string]string{} // to a thumbprint, or to nothing if shared
+	for _, k := range keys {
+		if k.Label == "" || byID[k.Label] != nil {
+			continue
+		}
+		if t, ok := labels[k.Label]; ok && t != k.Thumbprint {
+			labels[k.Label] = ""
+			continue
+		}
+		labels[k.Label] = k.Thumbprint
+	}
+	for label, t := range labels {
+		if t != "" {
+			byID[label] = byID[t]
+		}
+	}
+	return byID
+}
+
 func setTime(dst *int64, v *float64) bool {
 	if v == nil {
 		return true
@@ -205,7 +242,7 @@ func thumbprint(canonical string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// MarshalJSON encodes k's public members and validity times. It fails for an
+// MarshalJSON encodes k's public members, label and validity times. It fails for an
 // Unsupported key, whose members are not kept.
 func (k Key) MarshalJSON() ([]byte, error) {
 	enc := base64.RawURLEncoding.EncodeToString
@@ -223,6 +260,9 @@ func (k Key) MarshalJSON() ([]byte, error) {
 		m["kty"], m["n"], m["e"] = "RSA", enc(pub.N.Bytes()), enc(big.NewInt(int64(pub.E)).Bytes())
 	default:
 		return nil, errors.New("jwk: unsupported key cannot be encoded")
+	}
+	if k.Label != "" {
+		m["kid"] = k.Label
 	}
 	if k.NotBefore != math.MinInt64 {
 		m["nbf"] = k.NotBefore

@@ -228,7 +228,7 @@ func TestMarshalRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys[0].NotBefore, keys[0].NotAfter = 100, 200
+	keys[0].NotBefore, keys[0].NotAfter, keys[0].Label = 100, 200, `a "label"`
 	out, err := json.Marshal(map[string]any{"keys": keys})
 	if err != nil {
 		t.Fatal(err)
@@ -239,5 +239,46 @@ func TestMarshalRoundTrip(t *testing.T) {
 	}
 	if _, err := json.Marshal(Key{}); err == nil {
 		t.Error("encoded an unsupported key")
+	}
+}
+
+func TestIndex(t *testing.T) {
+	key := func(seed byte, kid string) string {
+		x := make([]byte, 32)
+		x[0] = seed
+		return `{"kty":"OKP","crv":"Ed25519","x":"` + base64.RawURLEncoding.EncodeToString(x) + `"` + kid + `}`
+	}
+	tp := func(seed byte) string { k, _ := one(t, key(seed, "")); return k.Thumbprint }
+	for name, tt := range map[string]struct {
+		keys []string
+		want map[string]string // key ID to thumbprint, besides the thumbprints
+	}{
+		"short labels":          {[]string{key(1, `,"kid":"DYiMjA"`), key(2, `,"kid":"mhxuPw"`)}, map[string]string{"DYiMjA": tp(1), "mhxuPw": tp(2)}},
+		"no label":              {[]string{key(1, ""), key(2, `,"kid":""`)}, nil},
+		"label is a thumbprint": {[]string{key(1, `,"kid":"`+tp(1)+`"`)}, nil},
+		"shared label":          {[]string{key(1, `,"kid":"a"`), key(2, `,"kid":"a"`), key(3, `,"kid":"a"`), key(1, `,"kid":"a"`)}, nil},
+		"same key twice":        {[]string{key(1, `,"kid":"a"`), key(1, `,"kid":"a"`)}, map[string]string{"a": tp(1)}},
+		"another's thumbprint":  {[]string{key(1, `,"kid":"`+tp(2)+`"`), key(2, "")}, nil},
+		"not text":              {[]string{key(1, `,"kid":7`), key(2, `,"kid":{"a":1}`), key(3, `,"kid":null`)}, nil},
+		"too long":              {[]string{key(1, `,"kid":"`+strings.Repeat("a", maxLabel+1)+`"`)}, nil},
+	} {
+		keys, err := ParseSet([]byte(`{"keys":[` + strings.Join(tt.keys, ",") + `]}`))
+		if err != nil || len(keys) != len(tt.keys) {
+			t.Fatalf("%s: got %d keys, %v", name, len(keys), err)
+		}
+		want := map[string]string{}
+		for _, k := range keys {
+			want[k.Thumbprint] = k.Thumbprint
+		}
+		for id, t := range tt.want {
+			want[id] = t
+		}
+		got := map[string]string{}
+		for id, k := range Index(keys) {
+			got[id] = k.Thumbprint
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
 	}
 }

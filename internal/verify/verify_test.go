@@ -639,3 +639,46 @@ func BenchmarkVerify(b *testing.B) {
 		})
 	}
 }
+
+// Google signs with a short key ID, and publishes the key with that kid.
+func TestShortKeyID(t *testing.T) {
+	const agent = "https://agent.bot.goog"
+	google, other := edSigner(t, `,"kid":"DYiMjA"`), edSigner(t, `,"kid":"mhxuPw"`)
+	v := verifier(t, Config{}, map[string][]signer{agent: {google, other}, "https://b.example.com": {edSigner(t, "")}})
+	try := func(v *Verifier, s signer, agent, keyID string) Result {
+		m := message()
+		attach(t, m, s, "g", agent, `("@target-uri" "@method" "signature-agent";key="g")`+params(keyID)+`;alg="ed25519"`)
+		return v.Verify(context.Background(), m)
+	}
+	for _, tt := range []struct {
+		name         string
+		s            signer
+		agent, keyID string
+		want         Reason
+	}{
+		{"short", google, agent, "DYiMjA", ""},
+		{"thumbprint", google, agent, google.keyID, ""},
+		{"another key's label", google, agent, "mhxuPw", BadSignature},
+		{"forged", edSigner(t, ""), agent, "DYiMjA", BadSignature},
+		{"unknown label", google, agent, "dyimja", KeyUnavailable},
+		{"empty", google, agent, "", KeyUnavailable},
+		{"another agent", google, "https://b.example.com", "DYiMjA", KeyUnavailable},
+	} {
+		if r := try(v, tt.s, tt.agent, tt.keyID); r.Reason != tt.want || r.Verified != (tt.want == "") {
+			t.Errorf("%s: got %+v, want %q", tt.name, r, tt.want)
+		}
+	}
+
+	// A published test key stays refused under a label.
+	var set struct{ Keys []map[string]any }
+	readJSON(t, "rfc9421-keys.json", &set)
+	for _, k := range set.Keys {
+		k["kid"] = "mine"
+		text, _ := json.Marshal(k)
+		s := newSigner(t, string(text), func([]byte) []byte { return []byte("x") })
+		v := verifier(t, Config{}, map[string][]signer{agent: {s}})
+		if r := try(v, s, agent, "mine"); r.Reason != TestKey {
+			t.Errorf("%v: got %+v, want %q", k["kty"], r, TestKey)
+		}
+	}
+}

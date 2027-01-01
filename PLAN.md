@@ -150,7 +150,7 @@ Reason codes for `Unverified` with the method `user-agent`:
 | `internal/sfv` | RFC 9651 structured-field parser for `Signature-Agent`, `Signature-Input`, `Signature`. Low allocation |
 | `internal/sigbase` | RFC 9421 signature base construction |
 | `internal/verify` | Algorithm dispatch and checks: window, tag, components, authority, test keys |
-| `internal/jwk` | JWK parsing and RFC 7638 / RFC 8037 thumbprints |
+| `internal/jwk` | JWK parsing, RFC 7638 / RFC 8037 thumbprints and key lookup by `keyid` |
 | `internal/directory` | Key directory fetch, cache, refresh, SSRF guard, directory-signature validation. Address lists and registry updates, through the same guard |
 | `internal/named` | Names in `User-Agent`, and the client's address |
 | `internal/yearbook` | Registry loading and validation |
@@ -231,6 +231,15 @@ A request without a Web Bot Auth signature is identified by name:
 5. If the request names several agents, a proven one wins. If none is proven, use the first.
 
 A signature that fails stays `Unverified`, even if the address matches. The caller must be able to see the failure.
+
+Key ID rules:
+
+- A `keyid` is the key's thumbprint. If no thumbprint matches, it can also be the `kid` of a key in the same agent's directory.
+- This departs from draft -01 section 5.2, where `keyid` MUST be a thumbprint, and from section 5.5, where a `kid` at the well-known path MUST be one. Google signs with short IDs such as `DYiMjA` and publishes them as `kid` (checked 2027-01-01).
+- A `kid` only selects a key. The signature must still verify with it, and the lookup always uses the agent URL too.
+- A thumbprint wins over a `kid`. A `kid` that two different keys share finds neither, and one longer than 256 bytes is ignored.
+- A known test key is refused under any `kid`.
+- The proof in a signed directory response still needs a thumbprint. CI relies on it for submissions.
 
 Agent URL rules:
 

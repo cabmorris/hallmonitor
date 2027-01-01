@@ -566,3 +566,43 @@ func BenchmarkLookup(b *testing.B) {
 		}
 	})
 }
+
+// labelled returns k with a kid.
+func labelled(k testKey, kid string) testKey {
+	return testKey{strings.TrimSuffix(k.jwk, "}") + `,"kid":"` + kid + `"}`, k.id}
+}
+
+func TestLabel(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cache.json")
+	e := newEnv(t, Config{CacheFile: file})
+	k, shared, old := newJWK(t), newJWK(t), newJWK(t)
+	// The snapshot leaves out a key that cannot be used. The label must stay shared.
+	unusable := testKey{strings.Replace(labelled(old, "b").jwk, `"kid"`, `"use":"enc","kid"`, 1), old.id}
+	s := e.site("/k", labelled(k, "DYiMjA"), labelled(shared, "b"), unusable)
+	other := e.site("/other", newJWK(t))
+	u := agentURL(t, "https://a.example.com/k")
+	check := func(when string) {
+		t.Helper()
+		if got := e.d.Lookup(context.Background(), u, "DYiMjA"); got == nil || got.Thumbprint != k.id {
+			t.Errorf("%s: got %+v", when, got)
+		}
+		if !e.has(u, k.id) || !e.has(u, shared.id) {
+			t.Errorf("%s: a thumbprint is not found", when)
+		}
+		if e.has(u, "b") {
+			t.Errorf("%s: a shared label found a key", when)
+		}
+	}
+	check("fetched")
+	if e.has(agentURL(t, "https://a.example.com/other"), "DYiMjA") {
+		t.Error("a label found another agent's key")
+	}
+	other.wantHits(t, 1)
+	if err := e.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	e.restart(Config{CacheFile: file, InlineTimeout: 5 * time.Second})
+	hits := s.hits.Load()
+	check("restored")
+	s.wantHits(t, hits) // a label from the file needs no fetch
+}
