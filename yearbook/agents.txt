@@ -19,6 +19,7 @@ https://chatgpt.com/.well-known/http-message-signatures-directory
 https://cloudsurf.shopify.io/.well-known/http-message-signatures-directory
 https://content-ai-crawler.adobe.io/.well-known/http-message-signatures-directory
 https://crawler.exa.ai/.well-known/http-message-signatures-directory
+https://cursorusercontent.com/.well-known/http-message-signatures-directory
 https://exaconnect.crawler.exa.ai/.well-known/http-message-signatures-directory
 https://exauser-images.crawler.exa.ai/.well-known/http-message-signatures-directory
 https://exauser.crawler.exa.ai/.well-known/http-message-signatures-directory

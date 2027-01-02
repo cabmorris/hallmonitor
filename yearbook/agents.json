@@ -435,6 +435,25 @@
       ]
     },
     {
+      "url": "https://cursorusercontent.com/.well-known/http-message-signatures-directory",
+      "name": "Grok Bot",
+      "operator": "SpaceXSI",
+      "source": "operator-doc",
+      "evidence": "https://grok.com/bot-shopping-partner",
+      "first_seen": "2027-01-02",
+      "last_fetch": "2027-01-02",
+      "keys": [
+        "Vuxu4khgzIe0b30Nd6hq2envAuVBFMTDqorSNIUb_Oo"
+      ],
+      "history": [
+        {
+          "date": "2027-01-02",
+          "change": "added",
+          "thumbprint": "Vuxu4khgzIe0b30Nd6hq2envAuVBFMTDqorSNIUb_Oo"
+        }
+      ]
+    },
+    {
       "url": "https://exaconnect.crawler.exa.ai/.well-known/http-message-signatures-directory",
       "name": "ExaConnect",
       "operator": "Exa",
