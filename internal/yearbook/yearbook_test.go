@@ -244,6 +244,10 @@ func TestNamedAgents(t *testing.T) {
 		},
 		"http list":                func(a *NamedAgent) { a.Addresses = "http://a.example/bot.json" },
 		"list with a query":        func(a *NamedAgent) { a.Addresses += "?v=1" },
+		"SAIL file as a list":      func(a *NamedAgent) { a.Addresses = "https://a.example/.well-known/sail" },
+		"SAIL file elsewhere":      func(a *NamedAgent) { a.SAIL = "https://b.example/.well-known/sail" },
+		"SAIL file at a path":      func(a *NamedAgent) { a.SAIL = "https://a.example/bots/.well-known/sail" },
+		"http SAIL file":           func(a *NamedAgent) { a.SAIL = "http://a.example/.well-known/sail" },
 		"browser's word":           func(a *NamedAgent) { a.UserAgent, a.ID = "Chrome", "a.example/Chrome" },
 		"short word":               func(a *NamedAgent) { a.UserAgent, a.ID = "Bot", "a.example/Bot" },
 		"two words":                func(a *NamedAgent) { a.UserAgent, a.ID = "Example Bot", "a.example/Example Bot" },
@@ -272,6 +276,18 @@ func TestNamedAgents(t *testing.T) {
 		}
 		if a.ListElsewhere() != (list != "") {
 			t.Errorf("%q: got %v", list, a.ListElsewhere())
+		}
+	}
+
+	// A SAIL file is used instead of a list, which older versions read.
+	for _, list := range []string{"", good.Addresses} {
+		a := namedAgent()
+		a.Addresses, a.SAIL = list, "https://a.example/.well-known/sail"
+		if _, err := Parse(namedFile(a)); err != nil || a.List() != a.SAIL {
+			t.Errorf("%q: got %q, %v", list, a.List(), err)
+		}
+		if got, _ := Entries(namedFile(a)); len(got) != 1 || got[0].Addresses != a.SAIL {
+			t.Errorf("%q: got %+v", list, got)
 		}
 	}
 

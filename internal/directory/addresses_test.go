@@ -32,8 +32,8 @@ func TestAddressList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Len() != 6 {
-		t.Errorf("got %d ranges", l.Len())
+	if l.Ranges("") != 6 {
+		t.Errorf("got %d ranges", l.Ranges(""))
 	}
 	for addr, want := range map[string]bool{
 		"8.8.7.255": false, "8.8.8.0": true, "8.8.8.8": true, "8.8.8.127": true, "8.8.8.128": false,
@@ -71,6 +71,8 @@ func TestParseAddressListRejects(t *testing.T) {
 		"private":         prefixes("10.0.0.0/24"),
 		"loopback":        prefixes("127.0.0.1/32"),
 		"local IPv6":      prefixes("fd00::/64"),
+		"private inside":  prefixes("192.160.0.0/12"),
+		"NAT64":           prefixes("64:ff9b::808:808/128"),
 		"too many":        prefixes(many...),
 		"too large":       prefixes("8.8.8.8/32") + strings.Repeat(" ", maxAddressList),
 	} {
@@ -93,7 +95,7 @@ func TestAddresses(t *testing.T) {
 	})
 	has := func(addr string) bool {
 		l := e.d.Addresses(url)
-		return l != nil && l.Contains(netip.MustParseAddr(addr))
+		return l != nil && l.Check("", netip.MustParseAddr(addr)) == Listed
 	}
 	wantHits := func(n int32) {
 		t.Helper()

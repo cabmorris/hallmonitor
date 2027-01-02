@@ -8,6 +8,7 @@ package yearbook
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +61,9 @@ type NamedAgent struct {
 	Operator  string `json:"operator"`
 	UserAgent string `json:"user_agent"`          // the product token, such as ExampleBot
 	Addresses string `json:"addresses,omitempty"` // the URL of the operator's address list
+	// SAIL is the URL of the operator's SAIL file, which is used instead of
+	// Addresses. It has its own field because versions before 0.4 cannot read one.
+	SAIL      string `json:"sail,omitempty"`
 	Source    string `json:"source"`
 	Evidence  string `json:"evidence"` // the operator's page that gives UserAgent and Addresses
 	FirstSeen string `json:"first_seen"`
@@ -81,10 +85,17 @@ type Agent struct {
 	// ID is set only for an agent that was in NamedAgents before it published
 	// keys, so that it keeps the ID it had. The ID is otherwise URL.
 	ID string `json:"id,omitempty"`
-	// UserAgent and Addresses are as in NamedAgent.
+	// UserAgent, Addresses and SAIL are as in NamedAgent.
 	UserAgent string `json:"user_agent,omitempty"`
 	Addresses string `json:"addresses,omitempty"`
+	SAIL      string `json:"sail,omitempty"`
 }
+
+// List returns the URL that says where the agent sends from, or "".
+func (a *Agent) List() string { return cmp.Or(a.SAIL, a.Addresses) }
+
+// List returns the URL that says where the agent sends from, or "".
+func (a *NamedAgent) List() string { return cmp.Or(a.SAIL, a.Addresses) }
 
 // KeyChange records a key that appeared in or left a directory.
 type KeyChange struct {
@@ -152,7 +163,7 @@ type Entry struct {
 	Name      string
 	Operator  string
 	UserAgent string // empty if the agent is known only by its signature
-	Addresses string // empty if the operator publishes no list
+	Addresses string // an address list or a SAIL file, or empty if the operator publishes neither
 }
 
 // Entries reads agents.json for the library, which can be older than the file.
@@ -187,6 +198,7 @@ func Entries(data []byte) ([]Entry, error) {
 			Operator  string `json:"operator"`
 			UserAgent string `json:"user_agent"`
 			Addresses string `json:"addresses"`
+			SAIL      string `json:"sail"`
 			Evidence  string `json:"evidence"`
 		}
 		if json.Unmarshal(raw, &a) != nil || !validName(a.Name) || !validName(a.Operator) {
@@ -203,10 +215,10 @@ func Entries(data []byte) ([]Entry, error) {
 				e.ID = u.ID
 			}
 		}
-		if validateNamed(a.UserAgent, a.Addresses) == nil && !seenUA[a.UserAgent] {
-			e.UserAgent, e.Addresses = a.UserAgent, a.Addresses
+		if validateNamed(a.UserAgent, a.Addresses, a.SAIL) == nil && !seenUA[a.UserAgent] {
+			e.UserAgent, e.Addresses = a.UserAgent, cmp.Or(a.SAIL, a.Addresses)
 		}
-		if !signs && (e.UserAgent == "" || !matchesID(e.ID, e.UserAgent, e.Addresses, a.Evidence)) {
+		if !signs && (e.UserAgent == "" || !matchesID(e.ID, e.UserAgent, a.Addresses, a.SAIL, a.Evidence)) {
 			return
 		}
 		if seen[e.ID] || (signs && seen[e.URL.ID]) {
@@ -243,8 +255,8 @@ func (a *Agent) validate() error {
 	if a.ID != "" && !validID(a.ID) {
 		return fmt.Errorf("invalid ID %q", a.ID)
 	}
-	if a.UserAgent != "" || a.Addresses != "" {
-		if err := validateNamed(a.UserAgent, a.Addresses); err != nil {
+	if a.UserAgent != "" || a.Addresses != "" || a.SAIL != "" {
+		if err := validateNamed(a.UserAgent, a.Addresses, a.SAIL); err != nil {
 			return err
 		}
 	}
@@ -290,14 +302,14 @@ func (a *NamedAgent) validate() error {
 	if err := validateCommon(a.Name, a.Operator, a.Source, a.Evidence); err != nil {
 		return err
 	}
-	if err := validateNamed(a.UserAgent, a.Addresses); err != nil {
+	if err := validateNamed(a.UserAgent, a.Addresses, a.SAIL); err != nil {
 		return err
 	}
 	if !validDate(a.FirstSeen) {
 		return fmt.Errorf("invalid date %q", a.FirstSeen)
 	}
-	if !matchesID(a.ID, a.UserAgent, a.Addresses, a.Evidence) {
-		return errors.New("the ID must be the operator's domain, a slash and the user agent, and the address list or the evidence must be on that domain")
+	if !matchesID(a.ID, a.UserAgent, a.Addresses, a.SAIL, a.Evidence) {
+		return errors.New("the ID must be the operator's domain, a slash and the user agent. A SAIL file must be on that domain, and so must an address list or the evidence")
 	}
 	return nil
 }
@@ -317,12 +329,18 @@ func validateCommon(name, operator, source, evidence string) error {
 	return nil
 }
 
-func validateNamed(userAgent, addresses string) error {
+func validateNamed(userAgent, addresses, sail string) error {
 	if !validUserAgent(userAgent) {
 		return fmt.Errorf("invalid user agent %q: want a product token", userAgent)
 	}
 	if addresses != "" && !validListURL(addresses) {
 		return fmt.Errorf("invalid address list %q: want a canonical https URL without a query", addresses)
+	}
+	if canon.IsSAIL(addresses) {
+		return errors.New("a SAIL file goes in sail, and not in addresses")
+	}
+	if sail != "" && (!validListURL(sail) || !canon.IsSAIL(sail)) {
+		return fmt.Errorf("invalid SAIL file %q: want https://DOMAIN/.well-known/sail", sail)
 	}
 	return nil
 }
@@ -369,10 +387,11 @@ func validID(id string) bool {
 
 // matchesID reports whether id names userAgent, and any list is on id's domain. A
 // list can also be elsewhere if the evidence is on that domain. The registry tool
-// then checks that the evidence links to the list.
-func matchesID(id, userAgent, list, evidence string) bool {
+// then checks that the evidence links to the list. A SAIL file speaks only for the
+// host that serves it, so it must be on id's domain.
+func matchesID(id, userAgent, list, sail, evidence string) bool {
 	_, token, _ := strings.Cut(id, "/")
-	return validID(id) && token == userAgent && (list == "" || onDomain(id, list) || onDomain(id, evidence))
+	return validID(id) && token == userAgent && (sail == "" || onDomain(id, sail)) && (list == "" || onDomain(id, list) || onDomain(id, evidence))
 }
 
 // ListElsewhere reports whether a's list is outside the domain in its ID.

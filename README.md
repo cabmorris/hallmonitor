@@ -88,7 +88,7 @@ monitor, err := hallmonitor.New(
 | Operator | Names in `User-Agent` | Can be proven by address |
 |---|---|---|
 | Amazon | `Amazonbot`, `Amzn-SearchBot`, `Amzn-User` | Yes |
-| Anthropic | `Claude-SearchBot`, `Claude-User`, `ClaudeBot` | Yes |
+| Anthropic | `Claude-Agent`, `Claude-SearchBot`, `Claude-User`, `ClaudeBot` | Yes |
 | Google | `Google-Agent`, `Googlebot` | Yes |
 | Meta | `meta-externalagent`, `meta-externalfetcher`, `meta-webindexer` | No |
 | Mistral AI | `MistralAI-Index`, `MistralAI-User` | Yes |
@@ -98,12 +98,14 @@ monitor, err := hallmonitor.New(
 | ByteDance | `Bytespider` | No |
 
 - An agent without an address list is always `unverified`, with the reason `no_address_list`.
-- Anthropic uses one list for its three agents. An address there proves the operator, and the name says which agent.
+- Anthropic uses one list for `Claude-SearchBot`, `Claude-User` and `ClaudeBot`. An address there proves the operator, and the name says which agent.
+- `Claude-Agent` is Claude's hosted browser. Its addresses come from Anthropic's [SAIL](https://datatracker.ietf.org/doc/draft-kelley-webbotauth-sail/) file, which says that it sends from nowhere else. So a request that uses the name from another address has the reason `address_refuted`.
+- For other agents the reason is `address_not_listed`. It does not show that the name is false, because a list can be incomplete.
 - **Behind a proxy or load balancer, set `WithTrustedProxies`.** Otherwise every request comes from the proxy's address, and the reason is `address_unknown`. List only your own proxies, because anyone in the list can choose the address that is checked.
 - An address is weaker proof than a signature. It covers everyone who can send from that address.
 - Without the option, these agents are `unverified` with the reason `address_not_checked`.
 - A signature always wins. If it fails, the request is `unverified`, whatever its address.
-- The lists are downloaded in the background, from the operators' sites. A list is used for up to 7 days after its last download.
+- The lists are downloaded in the background, from the operators' sites. A list is used for up to 7 days after its last download, and a SAIL file until it expires.
 
 ## Use the sidecar
 

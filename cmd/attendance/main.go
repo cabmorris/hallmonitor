@@ -5,12 +5,13 @@
 //	    that have usable keys. It changes nothing.
 //	attendance add -name N -operator O -source S -evidence URL <agent-url>
 //	    Fetch an agent's directory and add it to the registry.
-//	attendance name -user-agent T -addresses URL <agent-url>
+//	attendance name -user-agent T -addresses URL|-sail URL <agent-url>
 //	    Record that an agent in the registry also names itself T in User-Agent,
 //	    and publishes its addresses at URL.
-//	attendance name -user-agent T [-addresses URL] -name N -operator O -source S -evidence URL <domain>
+//	attendance name -user-agent T [-addresses URL|-sail URL] -name N -operator O -source S -evidence URL <domain>
 //	    Add an agent that publishes no keys. Its ID is the domain, "/" and T.
-//	    Without -addresses, it can only be a claim.
+//	    Without -addresses or -sail, it can only be a claim. -sail is for an
+//	    operator that has a SAIL file, which must name T.
 //	attendance refresh
 //	    Fetch every agent's directory and record new and removed keys. Fetch
 //	    every address list too, and report the ones that fail.
@@ -56,7 +57,7 @@ const (
 
 type app struct {
 	fetch          func(context.Context, canon.URL) (*directory.Response, error)
-	fetchList      func(context.Context, string) (*directory.AddressList, error)
+	fetchList      func(context.Context, string) (directory.Addresses, error)
 	fetchPage      func(context.Context, string) ([]byte, error)
 	now            func() time.Time
 	stdin          io.Reader
@@ -107,6 +108,7 @@ func (a *app) run(ctx context.Context, args []string) error {
 		var e yearbook.NamedAgent
 		fs.StringVar(&e.UserAgent, "user-agent", "", "the product token in the agent's User-Agent, such as ExampleBot")
 		fs.StringVar(&e.Addresses, "addresses", "", "the URL of the operator's address list for this agent, if there is one")
+		fs.StringVar(&e.SAIL, "sail", "", "the URL of the operator's SAIL file, if there is one")
 		fs.StringVar(&e.Name, "name", "", "the agent's name, for an agent that publishes no keys")
 		fs.StringVar(&e.Operator, "operator", "", "the operator's name, for an agent that publishes no keys")
 		fs.StringVar(&e.Source, "source", "", "operator-doc, submission or observed, for an agent that publishes no keys")
@@ -301,9 +303,9 @@ func (a *app) name(ctx context.Context, dir, target string, e yearbook.NamedAgen
 			return fmt.Errorf("%s is not in the registry", target)
 		}
 		if e.Name != "" || e.Operator != "" || e.Source != "" || e.Evidence != "" {
-			return fmt.Errorf("%s is in the registry, so give only -user-agent and -addresses", target)
+			return fmt.Errorf("%s is in the registry, so give only -user-agent, -addresses and -sail", target)
 		}
-		known.UserAgent, known.Addresses = e.UserAgent, e.Addresses
+		known.UserAgent, known.Addresses, known.SAIL = e.UserAgent, e.Addresses, e.SAIL
 	} else {
 		e.ID = target + "/" + e.UserAgent
 		if f.FindNamed(e.ID) != nil {
@@ -313,12 +315,10 @@ func (a *app) name(ctx context.Context, dir, target string, e yearbook.NamedAgen
 		f.NamedAgents = append(f.NamedAgents, e)
 	}
 	n := 0
-	if e.Addresses != "" {
-		l, err := a.fetchList(ctx, e.Addresses)
-		if err != nil {
-			return fmt.Errorf("%s: %w", e.Addresses, err)
+	if url := e.List(); url != "" {
+		if n, err = a.ranges(ctx, url, e.UserAgent); err != nil {
+			return fmt.Errorf("%s: %w", url, err)
 		}
-		n = l.Len()
 	}
 	if e.ID != "" {
 		if err := a.checkEvidence(ctx, &e); err != nil {
@@ -330,6 +330,20 @@ func (a *app) name(ctx context.Context, dir, target string, e yearbook.NamedAgen
 	}
 	fmt.Fprintf(a.stdout, "named %s, %d address ranges\n", e.UserAgent, n)
 	return nil
+}
+
+// ranges fetches what an operator publishes, and returns how many ranges the agent
+// sends from. None is an error, because then the entry proves nothing.
+func (a *app) ranges(ctx context.Context, url, userAgent string) (int, error) {
+	l, err := a.fetchList(ctx, url)
+	if err != nil {
+		return 0, err
+	}
+	n := l.Ranges(userAgent)
+	if n == 0 {
+		return 0, fmt.Errorf("it has no addresses for %s", userAgent)
+	}
+	return n, nil
 }
 
 // checkEvidence requires the operator's page to link to a list that is outside
@@ -354,11 +368,11 @@ func addressLists(f *yearbook.File) map[string]string {
 	out := map[string]string{}
 	for _, e := range f.Agents {
 		if e.UserAgent != "" {
-			out[e.UserAgent] = e.Addresses
+			out[e.UserAgent] = e.List()
 		}
 	}
 	for _, e := range f.NamedAgents {
-		out[e.UserAgent] = e.Addresses
+		out[e.UserAgent] = e.List()
 	}
 	return out
 }
@@ -399,7 +413,7 @@ func (a *app) refresh(ctx context.Context, dir string) error {
 		if lists[ua] == "" {
 			continue
 		}
-		if _, err := a.fetchList(ctx, lists[ua]); err != nil {
+		if _, err := a.ranges(ctx, lists[ua], ua); err != nil {
 			fmt.Fprintf(a.stderr, "%s: %s: %v\n", ua, lists[ua], err)
 		}
 	}
@@ -473,12 +487,12 @@ func (a *app) check(ctx context.Context, dir, base string) error {
 			fmt.Fprintf(a.stdout, "REVIEW %s can only be a claim\n", ua)
 			continue
 		}
-		l, err := a.fetchList(ctx, lists[ua])
+		n, err := a.ranges(ctx, lists[ua], ua)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %s: %w", ua, lists[ua], err))
 			continue
 		}
-		fmt.Fprintf(a.stdout, "REVIEW %s is proven by %d address ranges in %s\n", ua, l.Len(), lists[ua])
+		fmt.Fprintf(a.stdout, "REVIEW %s is proven by %d address ranges in %s\n", ua, n, lists[ua])
 	}
 	for i := range f.NamedAgents {
 		e := &f.NamedAgents[i]
