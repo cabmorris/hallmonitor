@@ -433,7 +433,7 @@ Hall Monitor is the name of the whole product. Web Bot Auth is the first way it 
 | 1. Signatures | Web Bot Auth | Proof | This library. Built |
 | 2. Declared names | The `User-Agent` names a known agent | A claim | This library, in `Claimed`. Built |
 | 3. Published addresses | The request names an agent, and comes from an address that its operator publishes for it | Proof, weaker than a signature | This library, opt-in. Built for JSON lists |
-| 4. Poppy sessions | A `Poppy-Session` header signed for this request | Proof | This library, opt-in |
+| 4. Poppy sessions | A `Poppy-Session` header signed for this request, or a browser that joined a session | Proof | This library, opt-in |
 | 5. Detection | Automation traces, network fingerprints, behavior, device signals | A probability, with reasons | A separate module |
 
 ### Personal agents
@@ -445,12 +445,13 @@ What could identify each one, as of December 2026. Rows marked "survey" rest on 
 | Claude's hosted browser (`Claude-Agent`) | Operator's cloud. Names itself | 3 | Its SAIL file |
 | Google-Agent | Operator's cloud. Signs some requests | 1, 3 | Published addresses; signing from the survey |
 | ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User | Operator's cloud. Fetch pages for a person and name themselves | 3 | Published addresses |
-| Muse, ChatGPT's cloud browser | Operator's cloud. Sign some or all requests, and otherwise give no name | 1, 5 | Survey |
+| Muse | Operator's cloud, the person's own Chrome, or the person's iPhone. Joins a Poppy session in most visits to a site that offers one. Signs some requests | 1, 4, 5 | Hall Monitor Lab runs, January 2027; signing from the survey |
+| ChatGPT's cloud browser | Operator's cloud. Signs some or all requests, and otherwise gives no name | 1, 5 | Survey |
 | Grok Bot, Instinct, Pickle, Amazon Buy for Me | Operator's cloud. Give no name | 5 | Survey |
 | Claude in Chrome, Comet, Gemini in Chrome, ChatGPT's and Manus's extensions | The person's own browser, cookies and address | 5 | Survey and vendor write-ups |
 | OpenClaw, Hermes Agent | Run by the person, who chooses the `User-Agent` | 2, 5 | Survey |
 
-- No header or address can prove an agent that works in the person's own browser. Only layer 5 can notice it.
+- An address cannot prove an agent that works in the person's own browser. A joined Poppy session can. Without one, only layer 5 can notice the agent.
 - A signature proves who signed. A page fetched through a search service is signed by that service, and not by the personal agent that asked for it.
 
 ### Names
@@ -487,16 +488,34 @@ It says more than the JSON lists do:
 
 Poppy is the Personal Agent Protocol, version 1.0, from Sierra and Meta. A personal agent signs a token for each request. The token names the agent and gives an ID for the person that is different at every company.
 
-It covers less than its name suggests:
+An agent uses it only with a company that publishes `/.well-known/poppy.json`. It has two forms:
 
-- Agents send it only to a company that publishes `/.well-known/poppy.json`.
-- They send it to that company's APIs, and with pages they fetch without a browser. A browser, headless or not, does not send it.
-- So it does not identify an agent on a site's ordinary pages, or in a script that a page loads from another company.
+| Form | Where it works | How |
+|---|---|---|
+| Header | The company's APIs, and pages that the agent fetches without a browser | The agent sends `Poppy-Session` with each request |
+| Joined browser | The company's website | The file lists `web.browser_session_endpoint`. The browser loads that page and gets a one-time code. The agent authorizes the code with a signed session. The browser then gets a cookie that belongs to the session |
+
+Muse joined in four of five runs in Hall Monitor Lab on January 2, 2027 (UTC):
+
+| Where Muse ran | Runs | Joined |
+|---|---|---|
+| Its cloud browser | 3 | 2 |
+| The person's own Chrome, through Muse's extension | 1 | 1 |
+| The person's iPhone, through Muse's app | 1 | 1 |
+
+Limits:
+
+- A missing session proves nothing. The specification says that an agent must join before it browses, and one run did not.
+- The first page can load before the browser joins. In two runs it loaded about five seconds earlier.
+- The specification says that an agent must never join the person's own browser, because the person's visits would then count as the agent's. Muse did so in Chrome. So in that browser, a session proves that the agent joined, and not that the agent made each request.
+- It does not identify an agent in a script that a page loads from another company.
+- Only Muse has been tested.
 
 Rules:
 
 - The caller configures its company identifier, which each token must name. Without it the layer is off.
 - Client metadata and keys are fetched through the SSRF guard. The URL comes from the request, so the limits of section 6 apply.
+- A joined browser keeps its session for a short time. The cookie must not outlive the session.
 - A failed token is `Unverified`. The protocol tells the company to answer with an error. That is the caller's job, because Hall Monitor never rejects a request.
 - The person's ID and the session ID are personal data. They are never logged, and are not in `Result` unless the owner decides otherwise.
 
@@ -514,10 +533,10 @@ Rules:
 | Step | Contents | Done when |
 |---|---|---|
 | 1 | Read SAIL files, and add `Claude-Agent` | A real `Claude-Agent` request is `Verified`. The new reason code has a test, and the parser has a fuzz target |
-| 2 | Hall Monitor Detect prototype, on agents in the person's own browser | It reports a measured false positive rate on real traffic |
-| 3 | Layer 4 | A real agent's Poppy session is `Verified` |
+| 2 | Layer 4, with joined browsers | A real agent's session is `Verified`, both as a header and when it joins a browser |
+| 3 | Hall Monitor Detect prototype, on agents in the person's own browser | It reports a measured false positive rate on real traffic |
 
-Layer 4 is last because it needs both sides to adopt it, and because it does not cover browsers. It moves up if a user of Hall Monitor publishes `poppy.json`.
+Layer 4 comes before Detect because it gives proof, and because it reaches agents in the person's own browser. A site gets that proof only if it publishes `poppy.json` and the join page. Its verified visits are also labeled examples for Detect.
 
 ### Decisions needed
 
@@ -525,6 +544,8 @@ Layer 4 is last because it needs both sides to adopt it, and because it does not
 |---|---|---|
 | Reading SAIL | SAIL files are TOML, which the standard library cannot read. Write a small parser in `internal/`, or allow a TOML dependency | A small parser. It rejects the whole file on anything it does not understand, and gets a fuzz target |
 | SAIL redirects | The draft says to follow up to five redirects. The SSRF guard follows none | Keep the guard. The registry stores the domain that answers directly, as `claude.com` does |
+| Who runs the join | The library serves the join page and keeps the sessions, or the caller does and the library only verifies. Either one adds to the public API | The caller does. The library then stays free of cookies and stored state |
+| A joined session in the person's own browser | `Verified` for every request in that browser, or `Verified` only for the request that authorizes the code | Only for the request that authorizes the code. The caller decides how long to trust the browser |
 | Detect's license | Open source, private rules with an open engine, or private | Decide after the prototype |
 
 ### Sources
