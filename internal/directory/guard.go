@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -75,6 +76,25 @@ func IsPublic(addr netip.Addr) bool {
 	}
 	return true
 }
+
+// isPublicPrefix reports whether every address in p is public. IsPublic on both
+// ends is not enough, because a special range can be between them.
+func isPublicPrefix(p netip.Prefix) bool {
+	if !IsPublic(p.Addr()) || !IsPublic(lastAddr(p)) {
+		return false
+	}
+	return !slices.ContainsFunc(unlistable, p.Overlaps)
+}
+
+// unlistable holds blockedPrefixes, the ranges that netip's predicates cover and
+// that are not at either end of an allowed prefix, and those from which no single
+// operator sends (draft-kelley-webbotauth-sail-00 section 4.4.2).
+var unlistable = append(parsePrefixes(
+	"10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", // private and multicast
+	"64:ff9b::/96",                                            // NAT64
+	"192.31.196.0/24", "192.175.48.0/24", "2620:4f:8000::/48", // AS112
+	"192.52.193.0/24", // AMT
+), blockedPrefixes...)
 
 // checkConnect runs before each socket connects, with the address in use.
 func checkConnect(_ context.Context, network, address string, _ syscall.RawConn) error {

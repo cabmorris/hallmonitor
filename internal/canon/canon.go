@@ -226,3 +226,11 @@ func unhex(c byte) byte {
 	}
 	return 255
 }
+
+// IsSAIL reports whether a URL is a SAIL file. They have one fixed path
+// (draft-kelley-webbotauth-sail-00 section 3), so the path is enough to tell.
+func IsSAIL(url string) bool {
+	rest, ok := strings.CutPrefix(url, "https://")
+	i := strings.IndexByte(rest, '/')
+	return ok && i > 0 && rest[i:] == "/.well-known/sail"
+}

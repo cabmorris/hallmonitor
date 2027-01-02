@@ -56,9 +56,17 @@ func (f *fixture) fetchPage(_ context.Context, url string) ([]byte, error) {
 	return nil, errors.New("status 404")
 }
 
-func (f *fixture) fetchList(_ context.Context, url string) (*directory.AddressList, error) {
+func (f *fixture) fetchList(_ context.Context, url string) (directory.Addresses, error) {
 	if !f.lists[url] {
 		return nil, errors.New("status 404")
+	}
+	if canon.IsSAIL(url) {
+		return directory.ParseSAIL([]byte(`schema = "draft-kelley-webbotauth-sail-00"
+			modified = 2026-12-01T00:00:00Z
+			expires_after = 3600
+			[[services]]
+			name = "SailBot"
+			ipv4_prefixes = ["8.8.8.0/24", "9.9.9.9"]`))
 	}
 	return directory.ParseAddressList([]byte(`{"prefixes":[{"ipv4Prefix":"8.8.8.0/24"}]}`))
 }
@@ -294,6 +302,28 @@ func TestName(t *testing.T) {
 	}
 	if _, err := f.run("check", "-base", after); err == nil {
 		t.Error("a changed ID was accepted")
+	}
+}
+
+func TestNameWithSAIL(t *testing.T) {
+	f := newFixture(t)
+	url, sail := "https://a.example"+canon.WellKnownPath, "https://a.example/.well-known/sail"
+	f.web[url], f.lists[sail] = []string{keyA}, true
+	f.must(add("probe", url)...)
+	base := f.snapshot()
+	if _, err := f.run("name", "-user-agent", "OtherBot", "-sail", sail, url); err == nil {
+		t.Error("the SAIL file does not name the agent: no error")
+	}
+	f.must("name", "-user-agent", "SailBot", "-sail", sail, url)
+	if e := f.registry().Find(url); e.SAIL != sail || e.Addresses != "" {
+		t.Errorf("got %+v", e)
+	}
+	if out := f.must("check", "-base", base); !strings.Contains(out, "REVIEW SailBot is proven by 2 address ranges in "+sail) {
+		t.Errorf("got %q", out)
+	}
+	f.lists[sail] = false
+	if out := f.must("refresh"); !strings.Contains(out, "SailBot: "+sail+": status 404") {
+		t.Errorf("got %q", out)
 	}
 }
 

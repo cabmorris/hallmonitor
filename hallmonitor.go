@@ -97,6 +97,7 @@ const (
 const (
 	reasonAddressNotChecked = "address_not_checked"
 	reasonAddressNotListed  = "address_not_listed"
+	reasonAddressRefuted    = "address_refuted"
 	reasonAddressUnknown    = "address_unknown"
 	reasonListUnavailable   = "list_unavailable"
 	reasonNoAddressList     = "no_address_list"
@@ -157,7 +158,8 @@ type Result struct {
 	// The current values with the method user-agent are:
 	//
 	//	address_not_checked    WithPublishedAddresses is not in use
-	//	address_not_listed     the operator does not list the client's address
+	//	address_not_listed     the operator does not list the client's address. Its list can be incomplete
+	//	address_refuted        the operator says that this agent does not send from the client's address
 	//	address_unknown        the client's address is private or unreadable; see WithTrustedProxies
 	//	list_unavailable       the operator's address list is not loaded
 	//	no_address_list        the registry has no address list for the agent, so it cannot be proven
@@ -202,7 +204,7 @@ type registry struct {
 // namedAgent is an agent that requests can name in User-Agent.
 type namedAgent struct {
 	Agent
-	list string // the URL of its operator's address list, or empty
+	list string // the URL of its operator's address list or SAIL file, or empty
 }
 
 //go:embed yearbook/agents.json
@@ -358,7 +360,7 @@ func (m *Monitor) identifyNamed(r *http.Request) Result {
 			addr = named.ClientAddr(r, m.proxies)
 		}
 		agent := a.Agent // a copy, made only for a known name
-		why := m.checkAddress(a.list, addr)
+		why := m.checkAddress(a.list, token, addr)
 		if why == "" {
 			return Result{Status: Verified, Agent: &agent, Method: methodAddress}
 		}
@@ -373,8 +375,8 @@ func (m *Monitor) identifyNamed(r *http.Request) Result {
 }
 
 // checkAddress returns why addr does not prove that a request came from the
-// operator of the list, or "" if it does.
-func (m *Monitor) checkAddress(list string, addr netip.Addr) string {
+// agent that names itself token, or "" if it does.
+func (m *Monitor) checkAddress(list, token string, addr netip.Addr) string {
 	if list == "" {
 		return reasonNoAddressList
 	}
@@ -385,13 +387,16 @@ func (m *Monitor) checkAddress(list string, addr netip.Addr) string {
 		return reasonAddressUnknown
 	}
 	l := m.directory.Addresses(list)
-	switch {
-	case l == nil:
+	if l == nil {
 		return reasonListUnavailable
-	case !l.Contains(addr):
-		return reasonAddressNotListed
 	}
-	return ""
+	switch l.Check(token, addr) {
+	case directory.Listed:
+		return ""
+	case directory.Refuted:
+		return reasonAddressRefuted
+	}
+	return reasonAddressNotListed
 }
 
 // agent returns a copy of the registry's entry for an agent URL, or an unlisted

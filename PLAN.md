@@ -123,7 +123,8 @@ Reason codes for `Unverified` with the method `user-agent`:
 | Case | Reason |
 |---|---|
 | `WithPublishedAddresses` is not in use | `address_not_checked` |
-| The operator does not list the client's address | `address_not_listed` |
+| The operator does not list the client's address, and its list can be incomplete | `address_not_listed` |
+| The operator's SAIL file says that the agent does not send from the client's address | `address_refuted` |
 | The client's address is not public, or cannot be read | `address_unknown` |
 | The operator's list is not loaded | `list_unavailable` |
 | The registry has no list for the agent, with or without `WithPublishedAddresses` | `no_address_list` |
@@ -152,6 +153,7 @@ Reason codes for `Unverified` with the method `user-agent`:
 | `internal/verify` | Algorithm dispatch and checks: window, tag, components, authority, test keys |
 | `internal/jwk` | JWK parsing, RFC 7638 / RFC 8037 thumbprints and key lookup by `keyid` |
 | `internal/directory` | Key directory fetch, cache, refresh, SSRF guard, directory-signature validation. Address lists and registry updates, through the same guard |
+| `internal/toml` | The part of TOML that SAIL files use. It refuses anything else |
 | `internal/named` | Names in `User-Agent`, and the client's address |
 | `internal/yearbook` | Registry loading and validation |
 | `internal/canon` | Agent URL canonicalization |
@@ -189,12 +191,24 @@ Address lists, fetched only with `WithPublishedAddresses`:
 |---|---|
 | Which lists | Those in the registry. A request can never name one |
 | When | At startup and in the background, never while a request waits |
-| Format | JSON with `prefixes`, each an `ipv4Prefix` or an `ipv6Prefix`. Every listed operator that publishes addresses uses it. A single address needs no length, because Amazon writes them that way |
+| Format | JSON with `prefixes`, each an `ipv4Prefix` or an `ipv6Prefix`. A single address needs no length, because Amazon writes them that way. A URL with the path `/.well-known/sail` is a SAIL file instead, described below |
 | Rejected whole | A list with a private address, an IPv4 prefix shorter than /12, an IPv6 prefix shorter than /28, or an entry that cannot be read |
-| Limits | 1 MiB and 10,000 prefixes |
+| Limits | 1 MiB, or 512 KiB for a SAIL file, and 10,000 prefixes |
 | TTL | From `Cache-Control` / `Expires`. Floor 30 minutes, ceiling 24 hours |
 | Fetch failure | The last good list stays in use for 7 days after it was fetched. After that the reason is `list_unavailable` |
 | Warm start | Lists are not in the cache file |
+
+SAIL files follow `draft-kelley-webbotauth-sail-00`, an individual draft:
+
+| Behavior | Specification |
+|---|---|
+| Parser | `internal/toml`. It refuses the whole file for dotted keys, inline tables, multi-line strings, floats and dates without an offset. So a valid file that uses one of these is `list_unavailable` |
+| Schema | Only `draft-kelley-webbotauth-sail-00` |
+| Names | The agent's `user_agent` is looked up without regard to case, as section 4.3.1 says. Whether a request names the agent is still decided by section 7 of this plan, where case counts |
+| Expiry | The earliest of `expires`, `expires_after` and 30 days. After that the reason is `list_unavailable`, also when the operator's site is down. Section 5 would allow an old file then |
+| Refresh | Halfway to the expiry, or sooner if HTTP caching says so, but at least 30 minutes apart while the file is valid |
+| Redirects | Not followed, which departs from section 3. The registry has the URL that answers directly |
+| Wide prefixes | Refused, as in the other format. The draft sets no limit |
 
 SSRF guard, applied to every fetch:
 - HTTPS only
@@ -227,7 +241,7 @@ A request without a Web Bot Auth signature is identified by name:
 1. Compare each word of `User-Agent` with the `user_agent` of every registry entry. Whole words only, and case counts. If none match, return `Unknown`. A listed address without a name is also `Unknown`, because it does not say which of the operator's services sent the request.
 2. If the entry has no list, return `Unverified` with `no_address_list`. Without `WithPublishedAddresses`, return `Unverified` with `address_not_checked`.
 3. Find the client's address. For a connection from a trusted proxy, read `X-Forwarded-For` from the right and take the first entry that is not a trusted proxy. An entry that cannot be read makes the address unknown. At most 32 entries are read.
-4. If the operator's list for that agent has the address, return `Verified` with the method `published-ip`. Otherwise return `Unverified`.
+4. If the operator's list for that agent has the address, return `Verified` with the method `published-ip`. Otherwise return `Unverified`, with `address_refuted` if the operator says that the agent does not send from there, and `address_not_listed` if not.
 5. If the request names several agents, a proven one wins. If none is proven, use the first.
 
 A signature that fails stays `Unverified`, even if the address matches. The caller must be able to see the failure.
@@ -288,7 +302,9 @@ Entry fields:
 - first seen and last successful fetch
 - current key thumbprints
 - append-only key history
-- optional: `user_agent`, `addresses` (the URL of the operator's address list) and `id`
+- optional: `user_agent`, `addresses` (the URL of the operator's address list), `sail` (the URL of its SAIL file) and `id`
+
+`sail` has its own field because versions before 0.4 cannot read a SAIL file. They ignore the field, so the agent is a claim. If an entry has both, `sail` is used.
 
 An agent that publishes no keys is in `named_agents`, with an `id`, name, operator, `user_agent`, source, evidence and first-seen date. `addresses` is optional. Without it the agent can only be a claim, as for an operator that publishes no list. Older versions ignore that array.
 
@@ -298,6 +314,8 @@ A wrong address list can prove the wrong sender, which a wrong name cannot. So a
 |---|---|
 | In `named_agents`, the list or the evidence is on the domain in `id` or below it | `attendance`, and the library when it loads the registry |
 | A list outside that domain is linked from the evidence page. Amazon's lists are on `amzndevresources.com` | `attendance name` and `attendance check -base` |
+| A SAIL file is on that domain, because it speaks only for the host that serves it | `attendance`, and the library |
+| A SAIL file names the agent and has addresses for it | `attendance name` and `attendance check -base` |
 | For an agent that signs, the list is on a domain that the operator controls. Google's keys and list are on different domains | The reviewer |
 | `user_agent` is not a word that browsers send | `attendance`, and the library |
 | Two entries never share a `user_agent` | `attendance`, and the library |
@@ -422,7 +440,7 @@ Cloud Run settings, applied by `demo/deploy.sh`:
 
 ## 15. Roadmap: agents that do not sign
 
-**Layers 1 to 3 are built, except reading SAIL files. The rest is proposed, for the owner's review. Sections 1 to 12 stay in force until it is approved.**
+**Layers 1 to 3 are built. The rest is proposed, for the owner's review. Sections 1 to 12 stay in force until it is approved.**
 
 Personal agents come first. A personal agent acts for one person: it browses, fills in forms and buys things. Most of them do not sign every request.
 
@@ -432,7 +450,7 @@ Hall Monitor is the name of the whole product. Web Bot Auth is the first way it 
 |---|---|---|---|
 | 1. Signatures | Web Bot Auth | Proof | This library. Built |
 | 2. Declared names | The `User-Agent` names a known agent | A claim | This library, in `Claimed`. Built |
-| 3. Published addresses | The request names an agent, and comes from an address that its operator publishes for it | Proof, weaker than a signature | This library, opt-in. Built for JSON lists |
+| 3. Published addresses | The request names an agent, and comes from an address that its operator publishes for it | Proof, weaker than a signature | This library, opt-in. Built |
 | 4. Poppy sessions | A `Poppy-Session` header signed for this request, or a browser that joined a session | Proof | This library, opt-in |
 | 5. Detection | Automation traces, network fingerprints, behavior, device signals | A probability, with reasons | A separate module |
 
@@ -442,7 +460,7 @@ What could identify each one, as of December 2026. Rows marked "survey" rest on 
 
 | Agents | How they reach a site | Layer | Basis |
 |---|---|---|---|
-| Claude's hosted browser (`Claude-Agent`) | Operator's cloud. Names itself | 3 | Its SAIL file |
+| Claude's hosted browser (`Claude-Agent`) | Operator's cloud. Names itself | 3 | Its SAIL file, and Hall Monitor Lab runs, January 2027 |
 | Google-Agent | Operator's cloud. Signs some requests | 1, 3 | Published addresses; signing from the survey |
 | ChatGPT-User, Claude-User, Perplexity-User, MistralAI-User | Operator's cloud. Fetch pages for a person and name themselves | 3 | Published addresses |
 | Muse | Operator's cloud, the person's own Chrome, or the person's iPhone. Joins a Poppy session in most visits to a site that offers one. Signs some requests | 1, 4, 5 | Hall Monitor Lab runs, January 2027; signing from the survey |
@@ -476,13 +494,13 @@ It says more than the JSON lists do:
 
 | Request | Result |
 |---|---|
-| Names an agent whose list is marked `exhaustive`, from another address | `Unverified`, with a reason code for a refuted claim |
-| Names an agent from an address that its operator lists as `exclusive` to other services | `Unverified`, with the same reason code |
+| Names an agent whose list is marked `exhaustive`, from another address | `Unverified` with `address_refuted` |
+| Names an agent from an address that its operator lists as `exclusive` to other services | `Unverified` with `address_refuted` |
 | Names an agent, from another address, with neither mark | `Unverified` with `address_not_listed` |
 | Names no agent, from a listed address | `Unknown`. SAIL gives no basis for labeling it |
 
 - `exclusive` covers only the operator's own services. It does not say that nobody else uses the address. A list of shared addresses, such as a cloud provider's general ranges, is not accepted.
-- A document is used until it expires, for 30 days at most, and is refreshed no more than once every 30 minutes.
+- Section 6 has the rules for fetching and expiry.
 
 ### Layer 4: Poppy sessions
 
@@ -532,7 +550,7 @@ Rules:
 
 | Step | Contents | Done when |
 |---|---|---|
-| 1 | Read SAIL files, and add `Claude-Agent` | A real `Claude-Agent` request is `Verified`. The new reason code has a test, and the parser has a fuzz target |
+| 1. Built | Read SAIL files, and add `Claude-Agent` | A real `Claude-Agent` request is `Verified`. The new reason code has a test, and the parser has a fuzz target |
 | 2 | Layer 4, with joined browsers | A real agent's session is `Verified`, both as a header and when it joins a browser |
 | 3 | Hall Monitor Detect prototype, on agents in the person's own browser | It reports a measured false positive rate on real traffic |
 
@@ -542,8 +560,6 @@ Layer 4 comes before Detect because it gives proof, and because it reaches agent
 
 | Decision | Options | Recommendation |
 |---|---|---|
-| Reading SAIL | SAIL files are TOML, which the standard library cannot read. Write a small parser in `internal/`, or allow a TOML dependency | A small parser. It rejects the whole file on anything it does not understand, and gets a fuzz target |
-| SAIL redirects | The draft says to follow up to five redirects. The SSRF guard follows none | Keep the guard. The registry stores the domain that answers directly, as `claude.com` does |
 | Who runs the join | The library serves the join page and keeps the sessions, or the caller does and the library only verifies. Either one adds to the public API | The caller does. The library then stays free of cookies and stored state |
 | A joined session in the person's own browser | `Verified` for every request in that browser, or `Verified` only for the request that authorizes the code | Only for the request that authorizes the code. The caller decides how long to trust the browser |
 | Detect's license | Open source, private rules with an open engine, or private | Decide after the prototype |

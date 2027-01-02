@@ -202,7 +202,7 @@ func TestShippedRegistryLoads(t *testing.T) {
 		}
 	}
 	for _, a := range known.NamedAgents {
-		if got := i.registry.Load().byUserAgent[a.UserAgent]; got.ID != a.ID || got.list != a.Addresses {
+		if got := i.registry.Load().byUserAgent[a.UserAgent]; got.ID != a.ID || got.list != a.List() {
 			t.Errorf("%s: got %+v", a.ID, got)
 		}
 	}
@@ -312,6 +312,67 @@ func TestNamedAgents(t *testing.T) {
 	got.Agent.Name = "changed"
 	if again := on.Identify(r); again.Agent.Name != "Named Bot" {
 		t.Error("a caller changed the registry")
+	}
+}
+
+// A SAIL file can also say that a claim is false.
+func TestSAIL(t *testing.T) {
+	const sail = "https://127.0.0.1/.well-known/sail" // cannot be fetched
+	old := bridge.Registry
+	t.Cleanup(func() { bridge.Registry = old })
+	bridge.Registry = fmt.Appendf(nil, `{"version":1,"agents":[],"named_agents":[
+		{"id":"127.0.0.1/OnlyBot","name":"N","operator":"O","user_agent":"OnlyBot","sail":%[1]q},
+		{"id":"127.0.0.1/OpenBot","name":"N","operator":"O","user_agent":"OpenBot","sail":%[1]q,"addresses":"https://127.0.0.1/list"}]}`, sail)
+	m := newMonitor(t, WithPublishedAddresses())
+	ask := func(m *Monitor, ua, addr string) Result {
+		r := request("site.example")
+		r.Header.Set("User-Agent", ua)
+		r.RemoteAddr = addr + ":1"
+		return m.Identify(r)
+	}
+	if got := ask(m, "OnlyBot/1.0", "8.8.8.8"); got.Reason != "list_unavailable" {
+		t.Errorf("before: got %+v", got)
+	}
+	if err := bridge.SetAddresses(m, sail, []byte(`schema = "draft-kelley-webbotauth-sail-00"
+		modified = 2026-12-01T00:00:00Z
+		expires_after = 3600
+		[[prefix_sets]]
+		name = "browsers"
+		exclusive = true
+		ipv4_prefixes = ["8.8.8.0/24"]
+		[[services]]
+		name = "OnlyBot"
+		exhaustive = true
+		prefix_sets = ["browsers"]
+		[[services]]
+		name = "OpenBot"
+		ipv4_prefixes = ["9.9.9.9"]`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ ua, addr, id, reason string }{
+		{"OnlyBot/1.0", "8.8.8.8", "OnlyBot", ""},
+		{"OnlyBot/1.0", "1.1.1.1", "OnlyBot", "address_refuted"},
+		{"OnlyBot/1.0", "10.0.0.1", "OnlyBot", "address_unknown"}, // the server's setup is wrong, not the claim
+		{"OpenBot/1.0", "9.9.9.9", "OpenBot", ""},
+		{"OpenBot/1.0", "1.1.1.1", "OpenBot", "address_not_listed"},
+		{"OpenBot/1.0", "8.8.8.8", "OpenBot", "address_refuted"},
+		{"OnlyBot OpenBot", "9.9.9.9", "OpenBot", ""},
+		{"Mozilla/5.0", "8.8.8.8", "", ""}, // an address without a name says nothing
+	} {
+		want := Result{}
+		if tt.id != "" {
+			a := &Agent{"127.0.0.1/" + tt.id, "N", "O", true}
+			want = Result{Status: Verified, Agent: a, Method: "published-ip"}
+			if tt.reason != "" {
+				want = Result{Status: Unverified, Claimed: a, Method: "user-agent", Reason: tt.reason}
+			}
+		}
+		if got := ask(m, tt.ua, tt.addr); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s from %s: got %+v", tt.ua, tt.addr, got)
+		}
+	}
+	if got := ask(newMonitor(t), "OnlyBot/1.0", "8.8.8.8"); got.Reason != "address_not_checked" {
+		t.Errorf("checks off: got %+v", got)
 	}
 }
 
