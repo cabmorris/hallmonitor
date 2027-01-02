@@ -1,4 +1,4 @@
-github.com/cabmorris/hallmonitor v0.3.1 h1:RpQ4xAxCUSNYqDn939nr7okQRAz5wyFnfVBGsiHCT0s=
-github.com/cabmorris/hallmonitor v0.3.1/go.mod h1:xfr5LjdKLdKeUbFGxw10N4iopcuYsw6WhULHNMe4hWE=
+github.com/cabmorris/hallmonitor v0.4.0 h1:Tc6KwsOcWAP3r2y9mA42QtZcm0NYr5WZsWq2b51GQnY=
+github.com/cabmorris/hallmonitor v0.4.0/go.mod h1:xfr5LjdKLdKeUbFGxw10N4iopcuYsw6WhULHNMe4hWE=
 golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
 golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
